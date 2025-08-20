@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Xenharmonic Applet – Line/Circle (MVP)</title>
+  <title>Xenharmonic Applet – Line & Circle (MVP)</title>
   <style>
     :root { --bg:#0b1020; --panel:#111930; --ink:#e8eefc; --muted:#9bb0d9; --accent:#7aa2ff; --accent2:#7fff9a; }
     * { box-sizing: border-box; }
@@ -18,15 +18,15 @@
       border: 1px solid #243257; border-radius: 12px; padding: 8px 12px; }
     .controls label { color: var(--muted); font-size: 12px; }
     .controls input, .controls select { background: #0f162b; border: 1px solid #243257; color: var(--ink);
-      padding: 6px 8px; border-radius: 8px; width: 84px; }
+      padding: 6px 8px; border-radius: 8px; width: 90px; }
     .controls input[type="checkbox"]{ width:auto; }
     .controls button { background: linear-gradient(180deg, #314da1, #2d3d91); color: white; border: 1px solid #4057b2;
       padding: 8px 12px; border-radius: 10px; cursor: pointer; font-weight: 600; }
-    .seg { display:inline-flex; gap:8px; align-items:center; padding: 6px 10px; border:1px solid #273a75; border-radius: 10px; }
+    .seg { display:inline-flex; gap:12px; align-items:center; padding: 6px 12px; border:1px solid #273a75; border-radius: 10px; }
     .seg legend { margin-inline: 6px; padding: 0 6px; color: var(--muted); font-size: 12px; }
-    .wrap { display: grid; grid-template-columns: 1fr 280px; gap: 8px; padding: 8px 12px; min-height: 0; }
-    .stage { position: relative; background: #0d1428; border: 1px solid #233058; border-radius: 14px; min-height: 260px;
-      display: grid; place-items: center; padding: 8px; }
+    .wrap { display: grid; grid-template-columns: minmax(0,1fr) 280px; gap: 8px; padding: 8px 12px; min-height: 0; }
+    .stages { display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 8px; min-height: 260px; }
+    .stage { position: relative; background: #0d1428; border: 1px solid #233058; border-radius: 14px; display: grid; place-items: center; padding: 8px; min-height: 260px; }
     .legend { background: color-mix(in oklab, var(--panel) 90%, black 10%); border: 1px solid #233058; border-radius: 14px; padding: 12px; min-height: 240px; }
     .legend h2 { margin: 0 0 8px 0; font-size: 14px; color: var(--muted); }
     .kv { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; font-variant-numeric: tabular-nums; }
@@ -35,17 +35,17 @@
     .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
     .note { color: var(--accent2); }
     .sep { width:1px; height: 28px; background:#273a75; margin: 0 8px; }
-    @media (max-width: 860px){ .wrap { grid-template-columns: 1fr; } }
+    @media (max-width: 960px){ .wrap { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
   <header>
-    <h1>Xenharmonic Applet – Line/Circle (MVP)</h1>
+    <h1>Xenharmonic Applet – Line & Circle (MVP)</h1>
     <div class="controls">
       <fieldset class="seg">
-        <legend>View</legend>
-        <label><input type="radio" name="view" value="line" checked> Line</label>
-        <label><input type="radio" name="view" value="circle"> Circle</label>
+        <legend>Views</legend>
+        <label><input type="checkbox" id="view-line" checked> Line</label>
+        <label><input type="checkbox" id="view-circle" checked> Circle</label>
       </fieldset>
       <div class="sep"></div>
       <label>Period</label>
@@ -77,8 +77,9 @@
   </header>
 
   <div class="wrap">
-    <div class="stage">
-      <canvas id="stage"></canvas>
+    <div class="stages">
+      <div class="stage" id="stage-line-wrap"><canvas id="stage-line"></canvas></div>
+      <div class="stage" id="stage-circle-wrap"><canvas id="stage-circle"></canvas></div>
     </div>
     <aside class="legend">
       <h2>Selected Tone</h2>
@@ -88,7 +89,7 @@
         <div>Abs cents</div><div id="kv-cents">–</div>
         <div>Freq (Hz)</div><div id="kv-freq">–</div>
       </div>
-      <div class="hint">Tip: Click a dot to <span class="note">hear</span> it and show its details.</div>
+      <div class="hint">Tip: Click a dot to <span class="note">hear</span> it and show its details. Multiple views stay in sync via the event bus.</div>
     </aside>
   </div>
 

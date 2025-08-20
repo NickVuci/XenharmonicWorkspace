@@ -1,11 +1,17 @@
-import { toRatio, type Interval, type ToneCollection, stackGenerator } from './core/tuning';
-import { emit, on, type ViewMode } from './bus';
+import { toRatio, type Interval, type ToneCollection, stackGenerator, type Tone } from './core/tuning';
+import { emit, on } from './bus';
 import { initToneIfAvailable, attachAudio } from './audio';
 import { mountLine } from './renderers/line';
 import { mountCircle } from './renderers/circle';
 
 // ---- DOM refs ----
-const viewRadios = Array.from(document.querySelectorAll<HTMLInputElement>('input[name="view"]'));
+const chkLine   = document.querySelector<HTMLInputElement>('#view-line')!;
+const chkCircle = document.querySelector<HTMLInputElement>('#view-circle')!;
+const stageLineWrap = document.querySelector<HTMLDivElement>('#stage-line-wrap')!;
+const stageCircWrap = document.querySelector<HTMLDivElement>('#stage-circle-wrap')!;
+const canvasLine = document.querySelector<HTMLCanvasElement>('#stage-line')!;
+const canvasCirc = document.querySelector<HTMLCanvasElement>('#stage-circle')!;
+
 const periodKind = document.querySelector<HTMLSelectElement>("#periodKind")!;
 const periodCents = document.querySelector<HTMLInputElement>("#periodCents")!;
 const genKind = document.querySelector<HTMLSelectElement>("#genKind")!;
@@ -16,7 +22,6 @@ const steps = document.querySelector<HTMLInputElement>("#steps")!;
 const includeUnison = document.querySelector<HTMLInputElement>("#includeUnison")!;
 const refHz = document.querySelector<HTMLInputElement>("#refHz")!;
 const rebuildBtn = document.querySelector<HTMLButtonElement>("#rebuild")!;
-const canvas = document.querySelector<HTMLCanvasElement>("#stage")!;
 
 const kv = {
   idx: document.querySelector("#kv-index")!,
@@ -26,24 +31,8 @@ const kv = {
 };
 
 let coll: ToneCollection | null = null;
-let mode: ViewMode = 'line';
-let unmount: (()=>void) | null = null;
-
-function mountCurrent(){
-  if (unmount){ unmount(); unmount=null; }
-  if (mode==='line') unmount = mountLine(canvas);
-  else if (mode==='circle') unmount = mountCircle(canvas);
-}
-
-function updateKVByIndex(index: number){ if(!coll) return; const t = coll.tones[index]; if(!t) return; kv.idx.textContent = String(t.index); kv.pos.textContent = t.posCents.toFixed(3) + ' c'; kv.cents.textContent = t.cents.toFixed(3) + ' c'; kv.freq.textContent = t.freqHz.toFixed(3); }
-
-function updatePeriodUI(){ const k = periodKind.value; if(k==='octave'){ periodCents.value='1200'; } else if(k==='tritave'){ periodCents.value=(1200*Math.log2(3)).toFixed(3); } }
-function updateGenUI(){ const k = genKind.value; genN.disabled = genD.disabled = (k!=='ratio'); genCents.disabled = (k!=='cents') ? true : false; }
-
-viewRadios.forEach(r => r.addEventListener('change', ()=>{ mode = (document.querySelector('input[name="view"]:checked') as HTMLInputElement).value as ViewMode; emit('view/change', { mode }); mountCurrent(); if (coll) emit('scale/update', { coll, params: getParams() }); }));
-[periodKind, genKind].forEach(el => el.addEventListener('change', ()=>{ (el===periodKind?updatePeriodUI:updateGenUI)(); rebuild(); }));
-[periodCents, genN, genD, genCents, steps, includeUnison, refHz].forEach(el => el.addEventListener('change', rebuild));
-rebuildBtn.addEventListener('click', rebuild);
+let unmountLine: (()=>void) | null = null;
+let unmountCircle: (()=>void) | null = null;
 
 function getParams(){
   return {
@@ -56,6 +45,37 @@ function getParams(){
   };
 }
 
+function mountOrUnmount(){
+  // Line
+  if (chkLine.checked){
+    stageLineWrap.style.display = '';
+    if (!unmountLine) unmountLine = mountLine(canvasLine);
+  } else {
+    stageLineWrap.style.display = 'none';
+    if (unmountLine){ unmountLine(); unmountLine = null; }
+  }
+  // Circle
+  if (chkCircle.checked){
+    stageCircWrap.style.display = '';
+    if (!unmountCircle) unmountCircle = mountCircle(canvasCirc);
+  } else {
+    stageCircWrap.style.display = 'none';
+    if (unmountCircle){ unmountCircle(); unmountCircle = null; }
+  }
+  // Push current scale to any (new) listeners
+  if (coll) emit('scale/update', { coll, params: getParams() });
+}
+
+function updateKVByIndex(index: number){ if(!coll) return; const t = coll.tones[index]; if(!t) return; kv.idx.textContent = String(t.index); kv.pos.textContent = t.posCents.toFixed(3) + ' c'; kv.cents.textContent = t.cents.toFixed(3) + ' c'; kv.freq.textContent = t.freqHz.toFixed(3); }
+
+function updatePeriodUI(){ const k = periodKind.value; if(k==='octave'){ periodCents.value='1200'; } else if(k==='tritave'){ periodCents.value=(1200*Math.log2(3)).toFixed(3); } }
+function updateGenUI(){ const k = genKind.value; genN.disabled = genD.disabled = (k!=='ratio'); genCents.disabled = (k!=='cents') ? true : false; }
+
+[chkLine, chkCircle].forEach(el => el.addEventListener('change', mountOrUnmount));
+[periodKind, genKind].forEach(el => el.addEventListener('change', ()=>{ (el===periodKind?updatePeriodUI:updateGenUI)(); rebuild(); }));
+[periodCents, genN, genD, genCents, steps, includeUnison, refHz].forEach(el => el.addEventListener('change', rebuild));
+rebuildBtn.addEventListener('click', rebuild);
+
 function rebuild(){
   const P = getParams();
   const period: Interval = { kind:'cents', cents: P.periodCents };
@@ -67,7 +87,8 @@ function rebuild(){
 (async function main(){
   await initToneIfAvailable();
   const offPlayKV = on('tone/select', ({ index }) => updateKVByIndex(index));
-  const offAudio = attachAudio();
-  updatePeriodUI(); updateGenUI(); mountCurrent(); rebuild();
-  // intentionally not disposing in this MVP
+  attachAudio();
+  updatePeriodUI(); updateGenUI();
+  mountOrUnmount();
+  rebuild();
 })();
