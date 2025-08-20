@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Xenharmonic Applet – Dual (Line + Circle)</title>
+  <style>
+    :root { --bg:#0b1020; --panel:#111930; --ink:#e8eefc; --muted:#9bb0d9; }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body { margin: 0; font: 14px/1.4 system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial; color: var(--ink); background: radial-gradient(90vw 90vh at 60% -10%, #142040, var(--bg)); display: grid; grid-template-rows: auto 1fr; gap: 12px; }
+    header { padding: 10px 16px; display: flex; gap: 16px; flex-wrap: wrap; }
+    .grid { display:grid; grid-template-columns: 1fr 1fr 280px; gap: 10px; padding: 10px; }
+    .stage { background:#0d1428; border:1px solid #233058; border-radius:14px; min-height:260px; display:grid; place-items:center; }
+    canvas { width:100%; height:100%; border-radius:12px; display:block; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>Dual Demo:</strong> Both canvases subscribe to the same bus; selections & scale updates remain in sync.
+  </header>
+  <div class="grid">
+    <div class="stage"><canvas id="line"></canvas></div>
+    <div class="stage"><canvas id="circle"></canvas></div>
+    <aside>
+      <div><label>Period: <input id="periodCents" type="number" value="1200" step="0.001"></label></div>
+      <div><label>Gen (cents): <input id="genCents" type="number" value="701.955" step="0.001"></label></div>
+      <div><label>Steps: <input id="steps" type="number" value="8" min="1"></label></div>
+      <div><label><input id="includeUnison" type="checkbox" checked> Include 1/1</label></div>
+      <div><label>Ref Hz: <input id="refHz" type="number" value="392" step="0.1"></label></div>
+      <button id="rebuild">Build</button>
+    </aside>
+  </div>
+  <script type="module" src="/src/boot_dual.ts"></script>
+</body>
+</html>
