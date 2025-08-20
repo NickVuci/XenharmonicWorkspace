@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Xenharmonic Applet – Line/Circle (MVP)</title>
+  <style>
+    :root { --bg:#0b1020; --panel:#111930; --ink:#e8eefc; --muted:#9bb0d9; --accent:#7aa2ff; --accent2:#7fff9a; }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body { margin: 0; font: 14px/1.4 system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+      color: var(--ink); background: radial-gradient(90vw 90vh at 60% -10%, #142040, var(--bg));
+      display: grid; grid-template-rows: auto 1fr; gap: 12px; }
+    header { padding: 10px 16px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+    header h1 { font-size: 16px; font-weight: 600; margin: 0 8px 0 0; color: var(--ink); }
+    .controls { display: grid; gap: 6px; grid-auto-flow: column; align-items: center;
+      background: color-mix(in oklab, var(--panel) 92%, black 8%);
+      border: 1px solid #243257; border-radius: 12px; padding: 8px 12px; }
+    .controls label { color: var(--muted); font-size: 12px; }
+    .controls input, .controls select { background: #0f162b; border: 1px solid #243257; color: var(--ink);
+      padding: 6px 8px; border-radius: 8px; width: 84px; }
+    .controls input[type="checkbox"]{ width:auto; }
+    .controls button { background: linear-gradient(180deg, #314da1, #2d3d91); color: white; border: 1px solid #4057b2;
+      padding: 8px 12px; border-radius: 10px; cursor: pointer; font-weight: 600; }
+    .seg { display:inline-flex; gap:8px; align-items:center; padding: 6px 10px; border:1px solid #273a75; border-radius: 10px; }
+    .seg legend { margin-inline: 6px; padding: 0 6px; color: var(--muted); font-size: 12px; }
+    .wrap { display: grid; grid-template-columns: 1fr 280px; gap: 8px; padding: 8px 12px; min-height: 0; }
+    .stage { position: relative; background: #0d1428; border: 1px solid #233058; border-radius: 14px; min-height: 260px;
+      display: grid; place-items: center; padding: 8px; }
+    .legend { background: color-mix(in oklab, var(--panel) 90%, black 10%); border: 1px solid #233058; border-radius: 14px; padding: 12px; min-height: 240px; }
+    .legend h2 { margin: 0 0 8px 0; font-size: 14px; color: var(--muted); }
+    .kv { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; font-variant-numeric: tabular-nums; }
+    .kv div:nth-child(odd){ color: var(--muted); }
+    canvas { width: 100%; height: 100%; border-radius: 12px; display: block; }
+    .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
+    .note { color: var(--accent2); }
+    .sep { width:1px; height: 28px; background:#273a75; margin: 0 8px; }
+    @media (max-width: 860px){ .wrap { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Xenharmonic Applet – Line/Circle (MVP)</h1>
+    <div class="controls">
+      <fieldset class="seg">
+        <legend>View</legend>
+        <label><input type="radio" name="view" value="line" checked> Line</label>
+        <label><input type="radio" name="view" value="circle"> Circle</label>
+      </fieldset>
+      <div class="sep"></div>
+      <label>Period</label>
+      <select id="periodKind">
+        <option value="octave">2/1 (1200c)</option>
+        <option value="tritave">3/1 (1901.955c)</option>
+        <option value="cents">Custom cents</option>
+      </select>
+      <input id="periodCents" type="number" value="1200" step="0.001" title="Period in cents" />
+      <div class="sep"></div>
+      <label>Generator</label>
+      <select id="genKind">
+        <option value="ratio">ratio</option>
+        <option value="cents">cents</option>
+      </select>
+      <input id="genN" type="number" value="3" step="1" title="Generator numerator (ratio)" />
+      <span style="color:var(--muted)">/</span>
+      <input id="genD" type="number" value="2" step="1" title="Generator denominator (ratio)" />
+      <input id="genCents" type="number" value="701.955" step="0.001" title="Generator cents (when 'cents' selected)" />
+      <div class="sep"></div>
+      <label>Steps</label>
+      <input id="steps" type="number" value="8" min="1" step="1" />
+      <label title="Include 1/1 (step 0)"><input id="includeUnison" type="checkbox" checked /> 1/1</label>
+      <div class="sep"></div>
+      <label>Ref Hz</label>
+      <input id="refHz" type="number" value="392" step="0.1" title="Reference frequency for 1/1" />
+      <button id="rebuild">Build</button>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <div class="stage">
+      <canvas id="stage"></canvas>
+    </div>
+    <aside class="legend">
+      <h2>Selected Tone</h2>
+      <div class="kv" id="kv">
+        <div>Index</div><div id="kv-index">–</div>
+        <div>Position</div><div id="kv-pos">–</div>
+        <div>Abs cents</div><div id="kv-cents">–</div>
+        <div>Freq (Hz)</div><div id="kv-freq">–</div>
+      </div>
+      <div class="hint">Tip: Click a dot to <span class="note">hear</span> it and show its details.</div>
+    </aside>
+  </div>
+
+  <!-- Optional: Tone.js CDN -->
+  <!-- <script src="https://unpkg.com/tone@latest/build/Tone.js"></script> -->
+  <script type="module" src="/src/index.ts"></script>
+</body>
+</html>
