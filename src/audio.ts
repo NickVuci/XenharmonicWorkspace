@@ -19,6 +19,25 @@ export async function initToneIfAvailable(){
 interface LiveVoice { osc: OscillatorNode; gain: GainNode; }
 const live: Map<number, LiveVoice> = new Map();
 
+export function panicAllNotes(){
+  // Stop all WebAudio voices
+  const ctx = audioCtx || null;
+  const now = ctx ? ctx.currentTime : 0;
+  for (const [idx, v] of live.entries()){
+    try {
+      v.gain.gain.cancelScheduledValues(now);
+      v.gain.gain.setValueAtTime(0, now);
+      v.osc.stop(now + 0.01);
+    } catch {}
+    live.delete(idx);
+  }
+  try {
+    if (toneReady && synth){
+      if (typeof synth.triggerRelease === 'function') synth.triggerRelease();
+    }
+  } catch {}
+}
+
 export function attachAudio(){
   const offs: Array<()=>void> = [];
   // Sustained poly note on

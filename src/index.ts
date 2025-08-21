@@ -1,6 +1,6 @@
 import { toRatio, type Interval, type ToneCollection, stackGenerator, type Tone } from './core/tuning';
 import { emit, on } from './bus';
-import { initToneIfAvailable, attachAudio } from './audio';
+import { initToneIfAvailable, attachAudio, panicAllNotes } from './audio';
 import { mountLine } from './renderers/line';
 import { mountCircle } from './renderers/circle';
 
@@ -36,22 +36,76 @@ let unmountCircle: (()=>void) | null = null;
 // Track active (sounding) notes; no persistent selection when silent
 const activeIndices = new Set<number>();
 
-// --- Keyboard -> sustained scale notes (Q/A/Z rows) ---
+// --- Keyboard Controls ---
+// Mapping rows; index into current scale, plus octave displacement
 const _rows = ['qwertyuiop','asdfghjkl','zxcvbnm'];
 const keyToIndex: Record<string, number> = {}; _rows.join('').split('').forEach((k,i)=> keyToIndex[k]=i);
 const downKeys = new Set<string>();
-window.addEventListener('keydown', e => {
-  const k = e.key.toLowerCase();
-  if(!(k in keyToIndex)) return;
-  if(downKeys.has(k)) return; // ignore repeats
-  downKeys.add(k);
-  if(!coll) return; const idx = keyToIndex[k]; const tone = coll.tones[idx]; if(!tone) return;
+let octaveShift = 0; // in number of periods (assuming period is an octave-like cycle)
+let sustainPedal = false; // Shift key acts as pedal
+// Track which scale index each keyboard key currently holds sounding
+const keyActiveIndex = new Map<string, number>();
+
+function panic(){
+  // Emit noteOff for all active indices so renderers clear highlights
+  for (const idx of [...activeIndices]) emit('tone/noteOff', { index: idx });
+  activeIndices.clear();
+  keyActiveIndex.clear();
+  downKeys.clear();
+  sustainPedal = false;
+  panicAllNotes();
+  refreshKV();
+}
+
+function noteOnFromKey(k: string){
+  if(!coll) return; if(!(k in keyToIndex)) return;
+  const baseIdx = keyToIndex[k];
+  let idx = baseIdx + octaveShift * coll.tones.length; // naive per-period replication
+  // If octave shift moves out of available tones, wrap within range
+  if (idx < 0 || idx >= coll.tones.length){ idx = ((idx % coll.tones.length) + coll.tones.length) % coll.tones.length; }
+  const tone = coll.tones[idx]; if(!tone) return;
   emit('tone/select', { index: idx });
   emit('tone/noteOn', { index: idx, freqHz: tone.freqHz });
+  keyActiveIndex.set(k, idx);
+}
+function noteOffFromKey(k: string){
+  if(!coll) return; if(!(k in keyToIndex)) return;
+  const baseIdx = keyToIndex[k];
+  let idx = baseIdx + octaveShift * coll.tones.length;
+  if (idx < 0 || idx >= coll.tones.length){ idx = ((idx % coll.tones.length) + coll.tones.length) % coll.tones.length; }
+  emit('tone/noteOff', { index: idx });
+  keyActiveIndex.delete(k);
+}
+
+window.addEventListener('keydown', e => {
+  const k = e.key;
+  // Panic (` or ~ key - typically ` key code is '`')
+  if (k === '`'){ panic(); return; }
+  if (k === 'Shift'){ sustainPedal = true; return; }
+  if (k === 'ArrowUp'){ octaveShift += 1; return; }
+  if (k === 'ArrowDown'){ octaveShift -= 1; return; }
+  const low = k.toLowerCase();
+  if(!(low in keyToIndex)) return;
+  if(downKeys.has(low)) return; // ignore repeats
+  downKeys.add(low);
+  noteOnFromKey(low);
 });
 window.addEventListener('keyup', e => {
-  const k = e.key.toLowerCase(); if(!downKeys.has(k)) return; downKeys.delete(k);
-  if(!(k in keyToIndex)) return; if(!coll) return; const idx = keyToIndex[k]; emit('tone/noteOff', { index: idx });
+  const k = e.key;
+  if (k === 'Shift'){ sustainPedal = false;
+    // Release any notes whose keyboard key is no longer physically held
+    for (const [key, idx] of [...keyActiveIndex.entries()]){
+      if (!downKeys.has(key)){
+        emit('tone/noteOff', { index: idx });
+        keyActiveIndex.delete(key);
+      }
+    }
+    refreshKV();
+    return; }
+  const low = k.toLowerCase();
+  if(!downKeys.has(low)) return; downKeys.delete(low);
+  if(!(low in keyToIndex)) return;
+  if(!sustainPedal) noteOffFromKey(low);
 });
 
 function getParams(){
