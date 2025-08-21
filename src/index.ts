@@ -243,42 +243,39 @@ function renderPitchTable(coll: ToneCollection){
   if(!paTable) return;
   const tbody = paTable.querySelector('tbody')!;
   tbody.innerHTML='';
-  // Build rows (Pos sorted already). Include synthetic period as last row placeholder? No: period not part of coll.tones.
-  const multiGen = !!lastParams?.generator2Interval; // determine display format
+  const multiGen = !!lastParams?.generator2Interval;
   let ordinal = 0;
   for(const t of coll.tones){
     const tr = document.createElement('tr');
+    tr.setAttribute('data-tone-id', t.id);
     const ratioStr = t.ratio ? `${t.ratio.n}/${t.ratio.d}` : ('~'+approxRatioFromCents(t.posCents).ratio);
     let displayId = '';
     const m = t.id.match(/^g(\d+)-(\d+)$/);
-    if(m){
-      const g = m[1]; const s = m[2];
-      displayId = multiGen ? `${g}-${s}` : s;
-    } else {
-      displayId = t.id; // fallback
-    }
-  tr.innerHTML = `<td style=\"padding:2px 4px;\">${ordinal}</td>` +
-           `<td>${displayId}</td>` +
-           `<td>${t.posCents.toFixed(1)}</td>` +
-      `<td style=\"text-align:center;\">${ratioStr}</td>` +
-      `<td data-hz=\"1\" data-basehz=\"${t.freqHz}\">${(t.freqHz * periodMultiplier()).toFixed(1)}</td>`;
+    if(m){ const g=m[1]; const s=m[2]; displayId = multiGen ? `${g}-${s}` : s; }
+    else displayId = t.id;
+    tr.innerHTML = `<td style="padding:2px 4px;">${ordinal}</td>`+
+                   `<td>${displayId}</td>`+
+                   `<td>${t.posCents.toFixed(1)}</td>`+
+                   `<td style=\"text-align:center;\">${ratioStr}</td>`+
+                   `<td data-hz="1" data-basehz="${t.freqHz}">${(t.freqHz * periodMultiplier()).toFixed(1)}</td>`;
     tbody.appendChild(tr);
     ordinal++;
   }
-  // Append period as final row (ID P)
+  // Append period row
   const periodRow = document.createElement('tr');
+  periodRow.setAttribute('data-tone-id','period');
   const periodRatioStr = lastParams?.periodInterval.kind==='ratio'
     ? `${lastParams.periodInterval.ratio.n}/${lastParams.periodInterval.ratio.d}`
     : ('~'+approxRatioFromCents(coll.periodCents).ratio);
-  // Find unison to derive base Hz (step index 0) else fallback first tone
   const uni = coll.tones.find(t=> t.index===0) || coll.tones[0];
-  let periodBaseHz = uni ? uni.freqHz * Math.pow(2, coll.periodCents/1200) : 0;
-  periodRow.innerHTML = `<td style=\"padding:2px 4px;\">${ordinal}</td>` +
-                        `<td>P</td>` +
-                        `<td>${coll.periodCents.toFixed(1)}</td>` +
-                        `<td style=\"text-align:center;\">${periodRatioStr}</td>` +
-                        `<td data-hz=\"1\" data-basehz=\"${periodBaseHz}\">${(periodBaseHz * periodMultiplier()).toFixed(1)}</td>`;
+  const periodBaseHz = uni ? uni.freqHz * Math.pow(2, coll.periodCents/1200) : 0;
+  periodRow.innerHTML = `<td style="padding:2px 4px;">${ordinal}</td>`+
+                        `<td>P</td>`+
+                        `<td>${coll.periodCents.toFixed(1)}</td>`+
+                        `<td style=\"text-align:center;\">${periodRatioStr}</td>`+
+                        `<td data-hz="1" data-basehz="${periodBaseHz}">${(periodBaseHz * periodMultiplier()).toFixed(1)}</td>`;
   tbody.appendChild(periodRow);
+  updateActiveRowHighlights(coll);
 }
 
 function updatePitchTableHz(coll: ToneCollection){
@@ -298,42 +295,61 @@ function updatePitchTableHz(coll: ToneCollection){
 
 function renderSelectionSummary(active: Set<string>, coll: ToneCollection | null){
   if(!paSel) return;
-  if(!coll || active.size===0){ paSel.textContent='No selection'; return; }
+  if(!coll || active.size===0){ paSel.textContent=''; updateActiveRowHighlights(coll); return; }
   const ids = [...active];
-  // Map to tone data
   const idMap = new Map(coll.tones.map(t=>[t.id,t] as const));
-  const tones: (Tone & { _isPeriod?: boolean })[] = ids.map(id=> idMap.get(id) as Tone | undefined).filter(Boolean) as Tone[];
-  // Inject synthetic period tone if selected
-  if(ids.includes('period')){
-    const uni = coll.tones.find(t=> t.index===0) || coll.tones[0];
-    const baseHz = uni ? uni.freqHz : 0;
-    const periodHz = baseHz * Math.pow(2, coll.periodCents/1200);
-    // Create lightweight tone-like object
-    const periodTone: Tone & { _isPeriod?: boolean } = {
-      id: 'period', index: coll.tones.length, posCents: coll.periodCents, cents: coll.periodCents,
-      freqHz: periodHz,
-      ratio: lastParams?.periodInterval.kind==='ratio' ? lastParams.periodInterval.ratio : undefined,
-    } as any;
-    periodTone._isPeriod = true;
-    tones.push(periodTone);
-  }
-  if(tones.length===0){ paSel.textContent='No selection'; return; }
-  if(tones.length===1){
-    const t = tones[0];
-    const multiGen = !!lastParams?.generator2Interval;
-    let displayId = t.id;
-    if(t.id==='period') displayId = 'P';
-    else {
-      const m = t.id.match(/^g(\d+)-(\d+)$/);
-      if(m){ const g=m[1], s=m[2]; displayId = multiGen ? `${g}-${s}` : s; }
+  const tones: Tone[] = [];
+  // Build tone list; include synthetic period if chosen
+  for(const id of ids){
+    if(id==='period'){
+      const uni = coll.tones.find(t=> t.index===0) || coll.tones[0];
+      const baseHz = uni ? uni.freqHz : 0;
+      const periodHz = baseHz * Math.pow(2, coll.periodCents/1200);
+      const periodTone: Tone & { ratio?: { n: bigint; d: bigint } } = {
+        id:'period', index: coll.tones.length, posCents: coll.periodCents, cents: coll.periodCents, freqHz: periodHz, ratio: lastParams?.periodInterval.kind==='ratio'? lastParams.periodInterval.ratio: undefined
+      } as any;
+      tones.push(periodTone);
+    } else {
+      const t = idMap.get(id); if(t) tones.push(t);
     }
-    paSel.textContent = `Sel: ${displayId} @ ${t.posCents.toFixed(3)}c (${t.ratio? t.ratio.n+'/'+t.ratio.d : '~'+approxRatioFromCents(t.posCents).ratio})  Hz ${(t.freqHz*periodMultiplier()).toFixed(3)}`;
-    return;
   }
-  // Multi: show count + min/max + span
-  const positions = tones.map(t=> t.posCents).sort((a,b)=>a-b);
-  const span = positions[positions.length-1]-positions[0];
-  paSel.textContent = `${tones.length} tones; span ${span.toFixed(3)}c`;
+  if(tones.length<=1){ paSel.textContent=''; updateActiveRowHighlights(coll); return; }
+  // Sort by posCents
+  tones.sort((a,b)=>a.posCents-b.posCents);
+  const base = tones[0];
+  const periodC = coll.periodCents;
+  function normDelta(c:number){ let d = c - base.posCents; if(d<0) d += periodC; // keep 0..period
+    if(d>periodC) d%=periodC; return d; }
+  function gcdBig(a: bigint, b: bigint): bigint { while(b!==0n){ const t=a%b; a=b; b=t; } return a<0n? -a:a; }
+  function intervalRatio(tone: Tone){
+    if(!tone.ratio || !base.ratio) return null;
+    const n = (tone.ratio.n * base.ratio.d);
+    const d = (tone.ratio.d * base.ratio.n);
+    let gn = gcdBig(n,d); return { n: n/gn, d: d/gn };
+  }
+  const intervals = tones.slice(1).map(t=>{
+    const cents = normDelta(t.posCents);
+    let centsAdj = cents; // choose shorter direction if > period/2
+    if(centsAdj>periodC/2) centsAdj = centsAdj - periodC;
+    const rExact = intervalRatio(t);
+    const rStr = rExact? `${rExact.n}/${rExact.d}` : ('~'+approxRatioFromCents(((t.posCents%periodC)+periodC)%periodC).ratio);
+    return { cents: centsAdj, ratio: rStr };
+  });
+  // Format
+  const parts = intervals.map(i=> `${i.cents.toFixed(1)}c(${i.ratio})`);
+  paSel.textContent = parts.join('  ');
+  updateActiveRowHighlights(coll);
+}
+
+function updateActiveRowHighlights(coll: ToneCollection | null){
+  if(!paTable) return;
+  const rows = paTable.querySelectorAll('tbody tr');
+  rows.forEach(r=> r.classList.remove('pa-row-active'));
+  if(!coll) return;
+  activeIds.forEach(id=>{
+    const r = paTable.querySelector(`tbody tr[data-tone-id="${id}"]`);
+    if(r) r.classList.add('pa-row-active');
+  });
 }
 
 function updatePeriodBlock(_coll: ToneCollection | null){ /* removed */ }
@@ -470,8 +486,8 @@ generator2Input.addEventListener('blur', ()=> rebuild());
 (async function main(){
   await initToneIfAvailable();
   const offSel = on('tone/select', ({ id }) => updateKVById(id));
-  const offOn = on('tone/noteOn', ({ id }) => { activeIds.add(id); renderSelectionSummary(activeIds, coll); });
-  const offOff = on('tone/noteOff', ({ id }) => { activeIds.delete(id); renderSelectionSummary(activeIds, coll); });
+  const offOn = on('tone/noteOn', ({ id }) => { activeIds.add(id); renderSelectionSummary(activeIds, coll); updateActiveRowHighlights(coll); });
+  const offOff = on('tone/noteOff', ({ id }) => { activeIds.delete(id); renderSelectionSummary(activeIds, coll); updateActiveRowHighlights(coll); });
   attachAudio();
   updatePeriodUI(); updateGenUI();
   mountOrUnmount();
