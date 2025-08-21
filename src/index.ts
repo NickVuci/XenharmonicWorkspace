@@ -29,6 +29,7 @@ const kv = {
   cents: document.querySelector("#kv-cents")!,
   freq: document.querySelector("#kv-freq")!,
 };
+const elPeriodShift = document.querySelector<HTMLElement>('#periodShiftIndicator')!;
 
 let coll: ToneCollection | null = null;
 let unmountLine: (()=>void) | null = null;
@@ -41,7 +42,8 @@ const activeIndices = new Set<number>();
 const _rows = ['qwertyuiop','asdfghjkl','zxcvbnm'];
 const keyToIndex: Record<string, number> = {}; _rows.join('').split('').forEach((k,i)=> keyToIndex[k]=i);
 const downKeys = new Set<string>();
-let octaveShift = 0; // in number of periods (assuming period is an octave-like cycle)
+let octaveShift = 0; // number of periods transposed (uses current period cents)
+(window as any).periodShift = octaveShift;
 let sustainPedal = false; // Shift key acts as pedal
 // Track which scale index each keyboard key currently holds sounding
 const keyActiveIndex = new Map<string, number>();
@@ -60,22 +62,19 @@ function panic(){
   refreshKV();
 }
 
+function periodMultiplier(){ if(!coll) return 1; return Math.pow(2, (octaveShift * coll.periodCents)/1200); }
+function updatePeriodShiftUI(){ const mult = periodMultiplier(); elPeriodShift.textContent = `${octaveShift} (×${mult.toFixed(3)})`; }
 function noteOnFromKey(k: string){
   if(!coll) return; if(!(k in keyToIndex)) return;
-  const baseIdx = keyToIndex[k];
-  let idx = baseIdx + octaveShift * coll.tones.length; // naive per-period replication
-  // If octave shift moves out of available tones, wrap within range
-  if (idx < 0 || idx >= coll.tones.length){ idx = ((idx % coll.tones.length) + coll.tones.length) % coll.tones.length; }
+  const idx = keyToIndex[k];
   const tone = coll.tones[idx]; if(!tone) return;
   emit('tone/select', { index: idx });
-  emit('tone/noteOn', { index: idx, freqHz: tone.freqHz });
+  emit('tone/noteOn', { index: idx, freqHz: tone.freqHz * periodMultiplier() });
   keyActiveIndex.set(k, idx);
 }
 function noteOffFromKey(k: string){
   if(!coll) return; if(!(k in keyToIndex)) return;
-  const baseIdx = keyToIndex[k];
-  let idx = baseIdx + octaveShift * coll.tones.length;
-  if (idx < 0 || idx >= coll.tones.length){ idx = ((idx % coll.tones.length) + coll.tones.length) % coll.tones.length; }
+  const idx = keyToIndex[k];
   emit('tone/noteOff', { index: idx });
   keyActiveIndex.delete(k);
 }
@@ -86,8 +85,8 @@ window.addEventListener('keydown', e => {
   if (k === '`'){ panic(); return; }
   if (k === 'Shift'){ sustainPedal = true; (window as any).sustainPedal = sustainPedal; return; }
   (window as any).sustainPedal = sustainPedal; // keep window state in sync
-  if (k === 'ArrowUp'){ octaveShift += 1; return; }
-  if (k === 'ArrowDown'){ octaveShift -= 1; return; }
+  if (k === 'ArrowUp'){ octaveShift += 1; (window as any).periodShift = octaveShift; updatePeriodShiftUI(); return; }
+  if (k === 'ArrowDown'){ octaveShift -= 1; (window as any).periodShift = octaveShift; updatePeriodShiftUI(); return; }
   const low = k.toLowerCase();
   if(!(low in keyToIndex)) return;
   if(downKeys.has(low)) return; // ignore repeats
@@ -180,6 +179,7 @@ function rebuild(){
   const ref = { refHz: P.refHz, refNoteCents: 0 };
   coll = stackGenerator(period, P.generator, { steps: P.steps, includeUnison: P.includeUnison }, ref);
   emit('scale/update', { coll, params: P });
+  updatePeriodShiftUI();
 }
 
 (async function main(){
@@ -191,4 +191,5 @@ function rebuild(){
   updatePeriodUI(); updateGenUI();
   mountOrUnmount();
   rebuild();
+  updatePeriodShiftUI();
 })();
