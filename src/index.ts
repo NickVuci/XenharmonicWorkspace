@@ -81,6 +81,8 @@ function noteOffFromKey(k: string){
 
 window.addEventListener('keydown', e => {
   const k = e.key;
+  // If generator slider focused, disable period shift (ArrowUp/Down reserved for fine slider moves)
+  if (document.activeElement === generatorSlider && (k === 'ArrowUp' || k === 'ArrowDown')) return;
   // Panic (` or ~ key - typically ` key code is '`')
   if (k === '`'){ panic(); return; }
   if (k === 'Shift'){ sustainPedal = true; (window as any).sustainPedal = sustainPedal; return; }
@@ -249,15 +251,44 @@ function commitPeriod(){ rebuild(); }
 function commitGenerator(){ rebuild(); }
 // Slider interaction: updates generatorInput to cents and rebuilds when released / on Enter
 let sliderActive = false;
+let lastSliderRebuild = 0;
+const SLIDER_REBUILD_INTERVAL_MS = 75; // throttle interval
 generatorSlider.addEventListener('input', ()=>{
   sliderActive = true;
   const val = Number(generatorSlider.value);
   generatorSliderReadout.textContent = val.toFixed(3)+'c';
   // set generator input to cents form (uncommitted until pointerup for performance)
   generatorInput.value = val.toFixed(3)+'c';
+  const now = performance.now();
+  if(now - lastSliderRebuild >= SLIDER_REBUILD_INTERVAL_MS){
+    lastSliderRebuild = now;
+    // lightweight rebuild to update tones while dragging
+    commitGenerator();
+  }
 });
 generatorSlider.addEventListener('change', ()=>{ sliderActive=false; commitGenerator(); });
 generatorSlider.addEventListener('pointerup', ()=>{ if(sliderActive){ sliderActive=false; commitGenerator(); } });
+generatorSlider.addEventListener('keydown', e=>{
+  if(e.key.startsWith('Arrow')){
+    e.preventDefault();
+    // Determine current period in cents from last committed params or parse current input
+    let periodInterval: Interval;
+    if(lastParams){ periodInterval = lastParams.periodInterval; }
+    else { periodInterval = parseInterval(periodInput.value, { kind:'ratio', ratio: toRatio(2n,1n) }); }
+    const maxPeriod = intervalToCents(periodInterval);
+    let delta = 0;
+    if(e.key==='ArrowLeft') delta = -1;
+    else if(e.key==='ArrowRight') delta = 1;
+    else if(e.key==='ArrowUp') delta = 0.1;
+    else if(e.key==='ArrowDown') delta = -0.1;
+    if(delta!==0){
+      const cur = Number(generatorSlider.value);
+      const next = Math.min(Math.max(cur + delta, 0), maxPeriod);
+      generatorSlider.value = next.toFixed(3);
+      generatorSlider.dispatchEvent(new Event('input'));
+    }
+  }
+});
 periodInput.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); commitPeriod(); (e.target as HTMLElement).blur(); } });
 generatorInput.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); commitGenerator(); (e.target as HTMLElement).blur(); } });
 periodInput.addEventListener('blur', ()=> commitPeriod());
