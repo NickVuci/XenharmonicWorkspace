@@ -24,6 +24,14 @@
     <input id="generatorInput" type="text" value="3/2" title="Enter ratio (e.g. 5/4) or cents (e.g. 702c)" />
     <input id="generatorSlider" class="generator-slider" type="range" min="0" max="1200" step="0.001" value="701.955" title="Generator within period (moves sets generator in cents)" />
   </div>
+      <button id="addSecondGenBtn" type="button" title="Add or remove a second generator">+ 2nd Gen</button>
+      <div class="gen-group" id="gen2-wrap" style="display:none">
+        <label for="generator2Input">Generator 2</label>
+        <input id="generator2Input" type="text" value="5/4" title="Second generator ratio or cents" />
+        <input id="generator2Slider" class="generator-slider" type="range" min="0" max="1200" step="0.001" value="386.314" title="Second generator within period (cents)" />
+  <label for="steps2" style="margin-top:4px;">Steps 2</label>
+  <input id="steps2" type="number" value="8" min="1" step="1" title="Number of stacked steps for second generator" />
+      </div>
       <div class="sep"></div>
   <label>Steps</label>
   <input id="steps" type="number" value="8" min="1" step="1" />

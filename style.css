@@ -22,6 +22,8 @@ header h1 { font-size: 16px; font-weight: 600; margin: 0 8px 0 0; color: var(--i
 .controls input[type="checkbox"]{ width:auto; }
 .controls button { background: linear-gradient(180deg, #314da1, #2d3d91); color: white; border: 1px solid #4057b2;
   padding: 8px 12px; border-radius: 10px; cursor: pointer; font-weight: 600; }
+.controls button#addSecondGenBtn { background: linear-gradient(180deg,#2d7a4e,#256b45); border-color:#2f8657; }
+.controls button#addSecondGenBtn.active { background: linear-gradient(180deg,#7a2d4d,#6b2542); border-color:#865261; }
 .seg { display:inline-flex; gap:12px; align-items:center; padding: 6px 12px; border:1px solid #273a75; border-radius: 10px; }
 .seg legend { margin-inline: 6px; padding: 0 6px; color: var(--muted); font-size: 12px; }
 .wrap { display: grid; grid-template-columns: minmax(0,1fr) 280px; gap: 8px; padding: 8px 12px; min-height: 0; }
