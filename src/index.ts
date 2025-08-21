@@ -12,12 +12,8 @@ const stageCircWrap = document.querySelector<HTMLDivElement>('#stage-circle-wrap
 const canvasLine = document.querySelector<HTMLCanvasElement>('#stage-line')!;
 const canvasCirc = document.querySelector<HTMLCanvasElement>('#stage-circle')!;
 
-const periodKind = document.querySelector<HTMLSelectElement>("#periodKind")!;
-const periodCents = document.querySelector<HTMLInputElement>("#periodCents")!;
-const genKind = document.querySelector<HTMLSelectElement>("#genKind")!;
-const genN = document.querySelector<HTMLInputElement>("#genN")!;
-const genD = document.querySelector<HTMLInputElement>("#genD")!;
-const genCents = document.querySelector<HTMLInputElement>("#genCents")!;
+const periodInput = document.querySelector<HTMLInputElement>("#periodInput")!;
+const generatorInput = document.querySelector<HTMLInputElement>("#generatorInput")!;
 const steps = document.querySelector<HTMLInputElement>("#steps")!;
 const includeUnison = document.querySelector<HTMLInputElement>("#includeUnison")!;
 const refHz = document.querySelector<HTMLInputElement>("#refHz")!;
@@ -114,15 +110,44 @@ window.addEventListener('keyup', e => {
   if(!sustainPedal) noteOffFromKey(low);
 });
 
+function parseInterval(str: string, fallback: Interval): Interval {
+  if(!str){ return fallback; }
+  const s = str.trim();
+  // cents pattern: number ending with c or plain number + 'c'
+  const centsMatch = s.match(/^([+-]?[0-9]+(?:\.[0-9]+)?)c$/i);
+  if(centsMatch){ const v = Number(centsMatch[1]); if(isFinite(v)) return { kind:'cents', cents: v }; }
+  // ratio pattern: n/d
+  const ratioMatch = s.match(/^([0-9]+)\s*\/\s*([0-9]+)$/);
+  if(ratioMatch){ try { return { kind:'ratio', ratio: toRatio(BigInt(ratioMatch[1]), BigInt(ratioMatch[2])) }; } catch{/*ignore*/} }
+  // plain number treat as cents
+  const num = Number(s);
+  if(isFinite(num)) return { kind:'cents', cents: num };
+  return fallback;
+}
+
+function intervalToDisplay(i: Interval): string {
+  if(i.kind==='ratio') return `${i.ratio.n}/${i.ratio.d}`;
+  return i.cents.toFixed(3)+'c';
+}
+
 function getParams(){
-  return {
-    periodCents: Number(periodCents.value || 1200) || 1200,
-    generator: (genKind.value==='ratio') ? { kind:'ratio', ratio: toRatio(BigInt(genN.value||'3'), BigInt(genD.value||'2')) } as Interval
-                                      : { kind:'cents', cents: Number(genCents.value||0) } as Interval,
+  const periodI = parseInterval(periodInput.value, { kind:'ratio', ratio: toRatio(2n,1n) });
+  const genI = parseInterval(generatorInput.value, { kind:'ratio', ratio: toRatio(3n,2n) });
+  const P = {
+    periodInterval: periodI,
+    generatorInterval: genI,
+    periodCents: periodI.kind==='ratio' ? ( // convert for display convenience
+      1200 * (Math.log(Number(periodI.ratio.n)) - Math.log(Number(periodI.ratio.d))) / Math.log(2)
+    ) : periodI.cents,
+    generator: genI,
     steps: Math.max(1, Number(steps.value||1)),
     includeUnison: includeUnison.checked,
     refHz: Number(refHz.value||392),
   };
+  // normalize inputs to canonical display
+  periodInput.value = intervalToDisplay(periodI);
+  generatorInput.value = intervalToDisplay(genI);
+  return P;
 }
 
 function mountOrUnmount(){
@@ -165,19 +190,19 @@ function refreshKV(){
 }
 function updateKVByIndex(_index: number){ /* selection ignored when silent */ refreshKV(); }
 
-function updatePeriodUI(){ const k = periodKind.value; if(k==='octave'){ periodCents.value='1200'; } else if(k==='tritave'){ periodCents.value=(1200*Math.log2(3)).toFixed(3); } }
-function updateGenUI(){ const k = genKind.value; genN.disabled = genD.disabled = (k!=='ratio'); genCents.disabled = (k!=='cents') ? true : false; }
+function updatePeriodUI(){ /* no-op: single input now */ }
+function updateGenUI(){ /* no-op: single input now */ }
 
 [chkLine, chkCircle].forEach(el => el.addEventListener('change', mountOrUnmount));
-[periodKind, genKind].forEach(el => el.addEventListener('change', ()=>{ (el===periodKind?updatePeriodUI:updateGenUI)(); rebuild(); }));
-[periodCents, genN, genD, genCents, steps, includeUnison, refHz].forEach(el => el.addEventListener('change', rebuild));
+[periodInput, generatorInput, steps, includeUnison, refHz].forEach(el => el.addEventListener('change', rebuild));
+periodInput.addEventListener('blur', rebuild);
+generatorInput.addEventListener('blur', rebuild);
 rebuildBtn.addEventListener('click', rebuild);
 
 function rebuild(){
   const P = getParams();
-  const period: Interval = { kind:'cents', cents: P.periodCents };
   const ref = { refHz: P.refHz, refNoteCents: 0 };
-  coll = stackGenerator(period, P.generator, { steps: P.steps, includeUnison: P.includeUnison }, ref);
+  coll = stackGenerator(P.periodInterval, P.generatorInterval, { steps: P.steps, includeUnison: P.includeUnison }, ref);
   emit('scale/update', { coll, params: P });
   updatePeriodShiftUI();
 }

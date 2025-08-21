@@ -16,23 +16,11 @@
         <label><input type="checkbox" id="view-circle" checked> Circle</label>
       </fieldset>
       <div class="sep"></div>
-      <label>Period</label>
-      <select id="periodKind">
-        <option value="octave">2/1 (1200c)</option>
-        <option value="tritave">3/1 (1901.955c)</option>
-        <option value="cents">Custom cents</option>
-      </select>
-      <input id="periodCents" type="number" value="1200" step="0.001" title="Period in cents" />
+  <label>Period</label>
+  <input id="periodInput" type="text" value="2/1" title="Enter ratio (e.g. 3/2) or cents (e.g. 1200c)" />
       <div class="sep"></div>
-      <label>Generator</label>
-      <select id="genKind">
-        <option value="ratio">ratio</option>
-        <option value="cents">cents</option>
-      </select>
-      <input id="genN" type="number" value="3" step="1" title="Generator numerator (ratio)" />
-      <span style="color:var(--muted)">/</span>
-      <input id="genD" type="number" value="2" step="1" title="Generator denominator (ratio)" />
-      <input id="genCents" type="number" value="701.955" step="0.001" title="Generator cents (when 'cents' selected)" />
+  <label>Generator</label>
+  <input id="generatorInput" type="text" value="3/2" title="Enter ratio (e.g. 5/4) or cents (e.g. 702c)" />
       <div class="sep"></div>
       <label>Steps</label>
       <input id="steps" type="number" value="8" min="1" step="1" />
