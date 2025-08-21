@@ -19,16 +19,57 @@ export function mountCircle(canvas: HTMLCanvasElement){
   };
   const draw = ()=>{
     const ctx = canvas.getContext('2d')!; const w=canvas.width, h=canvas.height; ctx.clearRect(0,0,w,h); ctx.fillStyle='#0d1428'; ctx.fillRect(0,0,w,h);
-  if(!coll) return; dotGeom=[]; const cx=w/2, cy=h/2;
-  // Radius: fill more of canvas while reserving margin for tick labels & highlights
-  const margin = 30; // px reserved from edge for labels/outer glow
-  const R = Math.max(40, (Math.min(w,h)/2) - margin);
-    ctx.beginPath(); ctx.arc(cx,cy,R,0,Math.PI*2); ctx.strokeStyle='#263864'; ctx.lineWidth=2; ctx.stroke();
+  if(!coll) return; dotGeom=[]; const cx=w/2;
+  // Geometry layout: add extra top padding so the period point & its glow aren't clipped
+  const margin = 30; // horizontal safety margin
+  const PERIOD_OFFSET = 18; // radial expansion for period point (hoisted earlier for layout calc)
+  const topExtra = 24; // extra pixels above the period point glow
+  const R = Math.max(40, (Math.min(w,h)/2) - margin); // keep original circle radius heuristic
+  // Center y chosen so that: topExtra + PERIOD_OFFSET + R + periodGlow <= cy and bottom fits in canvas
+  let cy = topExtra + PERIOD_OFFSET + R; // shift circle downward without changing its size
+  // Spiral experiment: split circle into two curves.
+  // Right arc stays on radius R from unison (top) to bottom. Left side becomes a smooth outward spiral
+  // transitioning from radius R at bottom to radius R+PERIOD_OFFSET at the unison angle (period point).
+  // Previous attempt used angle range [π/2 -> -π/2] which traversed the RIGHT side again (angles decreasing),
+  // causing both curves to overlap on the right and the left half to appear missing.
+  // Fix: traverse left side using angles [π/2 -> 3π/2] (i.e. unisonAngle+π to unisonAngle+2π) increasing.
+  const unisonAngle = -Math.PI/2; // top
+  const periodX = cx + Math.cos(unisonAngle) * (R + PERIOD_OFFSET);
+  const periodY = cy + Math.sin(unisonAngle) * (R + PERIOD_OFFSET);
+    ctx.strokeStyle='#263864'; ctx.lineWidth=2;
+    // Right arc (unison -> bottom): standard circle arc
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, unisonAngle, unisonAngle + Math.PI, false);
+    ctx.stroke();
+    // Left spiral (bottom -> period point) with smooth radial easing (smoothstep for zero slope at ends)
+  const angleStart = unisonAngle + Math.PI;      // bottom (π/2)
+  const angleEnd = unisonAngle + Math.PI * 2;    // top again (3π/2) after passing left side
+  const SPIRAL_STEPS = 64;
+    const smoothstep = (t:number)=> t*t*(3-2*t); // C1 continuous easing
+    ctx.beginPath();
+    for(let i=0;i<=SPIRAL_STEPS;i++){
+      const t = i / SPIRAL_STEPS;
+  const ang = angleStart + (angleEnd - angleStart) * t; // interpolate angle along LEFT side
+  const rad = R + PERIOD_OFFSET * smoothstep(t);        // ease outward so radius and slope match at both ends
+      const x = cx + Math.cos(ang) * rad;
+      const y = cy + Math.sin(ang) * rad;
+      if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+    }
+    ctx.stroke();
     const r=7; const grad = ctx.createLinearGradient(0,0,0,h); grad.addColorStop(0,'#7aa2ff'); grad.addColorStop(1,'#7fff9a');
   const prefixes = new Set(coll.tones.map(t=> t.id.split('-')[0]));
   const multiGen = prefixes.size > 1;
+  let unisonTone: Tone | undefined = coll.tones.find(t=> t.index===0);
+  let periodDot: { x:number; y:number; r:number; tone: Tone } | null = null;
+  // Helper: map normalized p in [0,1) to spiral coordinates (matching drawn curve)
+  const spiralCoord = (p:number)=>{
+      // segment 1 (right arc): p in [0,0.5]
+      if(p <= 0.5){ const t = p / 0.5; const a = unisonAngle + t * Math.PI; const rad = R; return { a, rad, x: cx + Math.cos(a)*rad, y: cy + Math.sin(a)*rad }; }
+      // segment 2 (left spiral): p in (0.5,1]
+      const t2 = (p - 0.5) / 0.5; const a = angleStart + (angleEnd - angleStart)*t2; const rad = R + PERIOD_OFFSET * smoothstep(t2); return { a, rad, x: cx + Math.cos(a)*rad, y: cy + Math.sin(a)*rad };
+  };
   for (const tone of coll.tones){
-    const p = tone.posCents / coll.periodCents; const a=-Math.PI/2 + Math.PI*2*p; const x=cx+Math.cos(a)*R; const y=cy+Math.sin(a)*R;
+    const p = tone.posCents / coll.periodCents; const { a, rad, x, y } = spiralCoord(p);
     let genLabel = 'g1'; let stepRaw = tone.index;
     const parts = tone.id.split('-'); if(parts.length===2){ genLabel=parts[0]; const s=parseInt(parts[1],10); if(!isNaN(s)) stepRaw=s; }
     const genNumMatch = genLabel.match(/^g(\d+)$/); const genNum = genNumMatch? parseInt(genNumMatch[1],10):1;
@@ -40,13 +81,30 @@ export function mountCircle(canvas: HTMLCanvasElement){
     if(isPrimary){ ctx.fillStyle=grad; ctx.strokeStyle='#243b7a'; }
     else { const grad2 = ctx.createLinearGradient(0,0,0,h); grad2.addColorStop(0,'#ffb37a'); grad2.addColorStop(1,'#ffde7f'); ctx.fillStyle=grad2; ctx.strokeStyle='#7a4b24'; }
     ctx.fill(); ctx.lineWidth=1.5; ctx.stroke();
-    const lx=cx+Math.cos(a)*(R-16), ly=cy+Math.sin(a)*(R-16);
+  const labelRad = rad - 16; const lx=cx+Math.cos(a)*labelRad, ly=cy+Math.sin(a)*labelRad;
     ctx.fillStyle=isPrimary?'#cfe0ff':'#ffe7cf'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='12px system-ui, sans-serif';
     ctx.fillText(label, lx, ly);
     dotGeom.push({ x, y, r:r+2, tone });
   }
+    // Add a playable period point directly above unison (spiral experiment)
+  if (unisonTone){
+      const aTop = -Math.PI/2; // angle for unison/period axis
+      const px = periodX;
+      const py = periodY;
+      // Derive period frequency from unison (assumes unison present and its freqHz is reference)
+      const periodFreq = unisonTone.freqHz * Math.pow(2, coll.periodCents/1200);
+      const periodTone: Tone = { id: 'period', index: unisonTone.index + 1, posCents: coll.periodCents, cents: coll.periodCents, freqHz: periodFreq, label: 'P' };
+      // Visual styling: slightly larger with distinct hue
+      ctx.beginPath(); ctx.arc(px, py, r*2.6, 0, Math.PI*2); ctx.fillStyle='rgba(180,150,255,0.08)'; ctx.fill();
+      ctx.beginPath(); ctx.arc(px, py, r+1, 0, Math.PI*2); const gradP = ctx.createLinearGradient(0,0,0,h); gradP.addColorStop(0,'#c89bff'); gradP.addColorStop(1,'#9bd6ff'); ctx.fillStyle=gradP; ctx.strokeStyle='#4b2c7a'; ctx.lineWidth=1.6; ctx.fill(); ctx.stroke();
+      ctx.fillStyle='#e9dcff'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='12px system-ui, sans-serif'; ctx.fillText('P', px, py);
+      periodDot = { x: px, y: py, r: r+3, tone: periodTone };
+      dotGeom.push(periodDot);
+    }
     if (coll){
-      for (const id of active){ const t = coll.tones.find(tt=>tt.id===id); if(!t) continue; const p = t.posCents / coll.periodCents; const a=-Math.PI/2 + Math.PI*2*p; const x=cx+Math.cos(a)*R; const y=cy+Math.sin(a)*R; ctx.beginPath(); ctx.arc(x,y,18,0,Math.PI*2); ctx.strokeStyle='rgba(255,255,255,0.35)'; ctx.lineWidth=2; ctx.stroke(); }
+  for (const id of active){ const t = coll.tones.find(tt=>tt.id===id); if(!t) continue; const p = t.posCents / coll.periodCents; const { x, y } = spiralCoord(p); ctx.beginPath(); ctx.arc(x,y,18,0,Math.PI*2); ctx.strokeStyle='rgba(255,255,255,0.35)'; ctx.lineWidth=2; ctx.stroke(); }
+      // Highlight period point if active
+      if(active.has('period') && periodDot){ ctx.beginPath(); ctx.arc(periodDot.x, periodDot.y, 20, 0, Math.PI*2); ctx.strokeStyle='rgba(255,255,255,0.35)'; ctx.lineWidth=2; ctx.stroke(); }
     }
   };
 
