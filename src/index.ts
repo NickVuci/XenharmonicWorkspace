@@ -14,6 +14,8 @@ const canvasCirc = document.querySelector<HTMLCanvasElement>('#stage-circle')!;
 
 const periodInput = document.querySelector<HTMLInputElement>("#periodInput")!;
 const generatorInput = document.querySelector<HTMLInputElement>("#generatorInput")!;
+const generatorSlider = document.querySelector<HTMLInputElement>("#generatorSlider")!;
+const generatorSliderReadout = document.querySelector<HTMLElement>("#generatorSliderReadout")!;
 const steps = document.querySelector<HTMLInputElement>("#steps")!;
 const refHz = document.querySelector<HTMLInputElement>("#refHz")!;
 const volumeSlider = document.querySelector<HTMLInputElement>("#volume")!;
@@ -132,6 +134,11 @@ function intervalToDisplay(i: Interval): string {
   return i.cents.toFixed(3)+'c';
 }
 
+function intervalToCents(i: Interval): number {
+  if(i.kind==='ratio') return 1200 * (Math.log(Number(i.ratio.n)) - Math.log(Number(i.ratio.d))) / Math.log(2);
+  return i.cents;
+}
+
 function getParams(){
   const periodI = parseInterval(periodInput.value, { kind:'ratio', ratio: toRatio(2n,1n) });
   const genI = parseInterval(generatorInput.value, { kind:'ratio', ratio: toRatio(3n,2n) });
@@ -149,6 +156,11 @@ function getParams(){
   // normalize inputs to canonical display
   periodInput.value = intervalToDisplay(periodI);
   generatorInput.value = intervalToDisplay(genI);
+  // sync slider: clamp within period
+  const genC = ((intervalToCents(genI) % P.periodCents) + P.periodCents) % P.periodCents;
+  generatorSlider.max = P.periodCents.toString();
+  generatorSlider.value = genC.toFixed(3);
+  generatorSliderReadout.textContent = genC.toFixed(3)+'c';
   return P;
 }
 
@@ -235,6 +247,17 @@ function updateGenUI(){ /* no-op: single input now */ }
 [steps, refHz].forEach(el => el.addEventListener('input', rebuild));
 function commitPeriod(){ rebuild(); }
 function commitGenerator(){ rebuild(); }
+// Slider interaction: updates generatorInput to cents and rebuilds when released / on Enter
+let sliderActive = false;
+generatorSlider.addEventListener('input', ()=>{
+  sliderActive = true;
+  const val = Number(generatorSlider.value);
+  generatorSliderReadout.textContent = val.toFixed(3)+'c';
+  // set generator input to cents form (uncommitted until pointerup for performance)
+  generatorInput.value = val.toFixed(3)+'c';
+});
+generatorSlider.addEventListener('change', ()=>{ sliderActive=false; commitGenerator(); });
+generatorSlider.addEventListener('pointerup', ()=>{ if(sliderActive){ sliderActive=false; commitGenerator(); } });
 periodInput.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); commitPeriod(); (e.target as HTMLElement).blur(); } });
 generatorInput.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); commitGenerator(); (e.target as HTMLElement).blur(); } });
 periodInput.addEventListener('blur', ()=> commitPeriod());

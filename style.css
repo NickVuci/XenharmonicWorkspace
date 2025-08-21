@@ -14,6 +14,7 @@ header h1 { font-size: 16px; font-weight: 600; margin: 0 8px 0 0; color: var(--i
 .controls input, .controls select { background: #0f162b; border: 1px solid #243257; color: var(--ink);
   padding: 6px 8px; border-radius: 8px; width: 90px; }
 .controls input[type=range]{ width:120px; padding:0; background:transparent; }
+.generator-slider-wrap input[type=range]{ width:100%; }
 .controls input[type="checkbox"]{ width:auto; }
 .controls button { background: linear-gradient(180deg, #314da1, #2d3d91); color: white; border: 1px solid #4057b2;
   padding: 8px 12px; border-radius: 10px; cursor: pointer; font-weight: 600; }
