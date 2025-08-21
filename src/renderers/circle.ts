@@ -7,7 +7,16 @@ export function mountCircle(canvas: HTMLCanvasElement){
   // No persistent selection when silent
   let dotGeom: Array<{ x:number; y:number; r:number; tone: Tone }>=[];
 
-  const resize = ()=>{ const dpr=Math.max(1,window.devicePixelRatio||1); const rect=canvas.getBoundingClientRect(); canvas.width=Math.floor(rect.width*dpr); canvas.height=Math.floor(rect.height*dpr); draw(); };
+  // Fixed drawing / layout height (keeps circle view height stable even when views are toggled)
+  const FIXED_HEIGHT_PX = 340; // match line view for consistency
+  const resize = ()=>{
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    canvas.style.height = FIXED_HEIGHT_PX + 'px';
+    const rect = canvas.getBoundingClientRect(); // width may change with layout
+    canvas.width = Math.floor(rect.width * dpr);
+    canvas.height = Math.floor(FIXED_HEIGHT_PX * dpr);
+    draw();
+  };
   const draw = ()=>{
     const ctx = canvas.getContext('2d')!; const w=canvas.width, h=canvas.height; ctx.clearRect(0,0,w,h); ctx.fillStyle='#0d1428'; ctx.fillRect(0,0,w,h);
     if(!coll) return; dotGeom=[]; const cx=w/2, cy=h/2; const R=Math.max(40, Math.min(w,h)*0.36);

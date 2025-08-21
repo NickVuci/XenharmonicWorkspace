@@ -9,7 +9,17 @@ export function mountLine(canvas: HTMLCanvasElement){
   let dotGeom: Array<{ x:number; y:number; r:number; tone: Tone }>=[];
   const paddingX = 24;
 
-  const resize = ()=>{ const dpr=Math.max(1,window.devicePixelRatio||1); const rect=canvas.getBoundingClientRect(); canvas.width=Math.floor(rect.width*dpr); canvas.height=Math.floor(rect.height*dpr); draw(); };
+  // Fixed drawing / layout height so height stays constant regardless of how many views are visible.
+  const FIXED_HEIGHT_PX = 340; // display pixels; adjust if desired
+  const resize = ()=>{
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    // Force consistent layout height (CSS pixel height) independent of parent layout changes
+    canvas.style.height = FIXED_HEIGHT_PX + 'px';
+    const rect = canvas.getBoundingClientRect(); // width after any layout changes
+    canvas.width = Math.floor(rect.width * dpr);   // fluid width backing store
+    canvas.height = Math.floor(FIXED_HEIGHT_PX * dpr); // fixed height backing store
+    draw();
+  };
   const draw = ()=>{
     const ctx = canvas.getContext('2d')!; const w=canvas.width, h=canvas.height; ctx.clearRect(0,0,w,h); ctx.fillStyle='#0d1428'; ctx.fillRect(0,0,w,h);
     if(!coll) return; dotGeom=[]; const mid=Math.round(h*0.5); const innerW = w - paddingX*2; const y=mid;
