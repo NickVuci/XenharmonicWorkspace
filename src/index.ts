@@ -22,7 +22,9 @@ const kv = {
   idx: document.querySelector("#kv-index")!,
   pos: document.querySelector("#kv-pos")!,
   cents: document.querySelector("#kv-cents")!,
+  ratio: document.querySelector("#kv-ratio")!,
   freq: document.querySelector("#kv-freq")!,
+  combos: document.querySelector("#kv-combos")!,
 };
 const elPeriodShift = document.querySelector<HTMLElement>('#periodShiftIndicator')!;
 
@@ -170,22 +172,53 @@ function mountOrUnmount(){
   if (coll) emit('scale/update', { coll, params: getParams() });
 }
 
-function refreshKV(){
-  if(!coll){ kv.idx.textContent = kv.pos.textContent = kv.cents.textContent = kv.freq.textContent = ''; return; }
-  if(activeIndices.size === 0){
-    kv.idx.textContent = kv.pos.textContent = kv.cents.textContent = kv.freq.textContent = ''; return;
+function approxRatioFromCents(cents: number, maxDen=  64){
+  const target = Math.pow(2, cents/1200);
+  let bestN=1, bestD=1, bestErr=Infinity;
+  for(let d=1; d<=maxDen; d++){
+    const n = Math.round(target*d);
+    if(n<1) continue;
+    const val = n/d;
+    const err = Math.abs(Math.log(val/target));
+    if(err < bestErr){ bestErr=err; bestN=n; bestD=d; }
   }
-  if(activeIndices.size === 1){
-    const index = [...activeIndices][0]; const t = coll.tones[index]; if(!t) return;
+  return { n: bestN, d: bestD, ratio: bestN+'/'+bestD };
+}
+function refreshKV(){
+  if(!coll){ kv.idx.textContent = kv.pos.textContent = kv.cents.textContent = kv.freq.textContent = kv.ratio.textContent = kv.combos.textContent = ''; return; }
+  if(activeIndices.size === 0){
+    kv.idx.textContent = kv.pos.textContent = kv.cents.textContent = kv.freq.textContent = kv.ratio.textContent = kv.combos.textContent = ''; return;
+  }
+  const list = [...activeIndices].sort((a,b)=>a-b);
+  if(list.length === 1){
+    const t = coll.tones[list[0]]; if(!t) return;
     kv.idx.textContent = String(t.index);
     kv.pos.textContent = t.posCents.toFixed(3) + ' c';
     kv.cents.textContent = t.cents.toFixed(3) + ' c';
     kv.freq.textContent = t.freqHz.toFixed(3);
+    kv.ratio.textContent = approxRatioFromCents(t.cents % coll.periodCents).ratio;
+    kv.combos.textContent = '';
     return;
   }
-  const list = [...activeIndices].sort((a,b)=>a-b);
+  // Multi selection: show indices and pairwise intervals
   kv.idx.textContent = list.join(',');
-  kv.pos.textContent = kv.cents.textContent = kv.freq.textContent = '—';
+  kv.pos.textContent = list.map(i=>{ const t=coll!.tones[i]; return t ? t.posCents.toFixed(2) : ''; }).join(',');
+  kv.cents.textContent = '—';
+  kv.freq.textContent = '—';
+  kv.ratio.textContent = list.map(i=>{ const t=coll!.tones[i]; return t ? approxRatioFromCents(t.posCents).ratio : ''; }).join(',');
+  const toneLines: string[] = list.map(i=>{ const t=coll!.tones[i]; if(!t) return ''; const ar=approxRatioFromCents(t.posCents).ratio; return `${t.index}: ${t.posCents.toFixed(2)}c (${ar})`; });
+  const pairs: string[] = [];
+  for(let i=0;i<list.length;i++){
+    for(let j=i+1;j<list.length;j++){
+      const a = coll.tones[list[i]]; const b = coll.tones[list[j]]; if(!a||!b) continue;
+      const diff = Math.abs(b.cents - a.cents);
+      const wrapped = diff > coll.periodCents/2 ? coll.periodCents - diff : diff;
+      const r = approxRatioFromCents(wrapped).ratio;
+      pairs.push(`${a.index}-${b.index}: ${wrapped.toFixed(2)}c (${r})`);
+      if(pairs.length>12){ pairs.push('…'); i=list.length; break; }
+    }
+  }
+  kv.combos.textContent = toneLines.concat(pairs.length?['','Intervals:'].concat(pairs):[]).join('\n');
 }
 function updateKVByIndex(_index: number){ /* selection ignored when silent */ refreshKV(); }
 
