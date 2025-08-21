@@ -38,8 +38,8 @@ let lastParams: { periodInterval: Interval; generatorInterval: Interval; generat
 let coll: ToneCollection | null = null;
 let unmountLine: (()=>void) | null = null;
 let unmountCircle: (()=>void) | null = null;
-// Track active (sounding) notes; no persistent selection when silent
-const activeIndices = new Set<number>();
+// Track active (sounding) notes by stable tone id
+const activeIds = new Set<string>();
 
 // --- Keyboard Controls ---
 // Mapping rows; index into current scale, plus octave displacement
@@ -50,14 +50,14 @@ let octaveShift = 0; // number of periods transposed (uses current period cents)
 (window as any).periodShift = octaveShift;
 let sustainPedal = false; // Shift key acts as pedal
 // Track which scale index each keyboard key currently holds sounding
-const keyActiveIndex = new Map<string, number>();
+const keyActiveIndex = new Map<string, string>();
 // Track mouse notes being held only by sustain (not by keyboard)
-(window as any).__pedalMouseIndices ||= new Set<number>();
+(window as any).__pedalMouseIds ||= new Set<string>();
 
 function panic(){
-  // Emit noteOff for all active indices so renderers clear highlights
-  for (const idx of [...activeIndices]) emit('tone/noteOff', { index: idx });
-  activeIndices.clear();
+  // Emit noteOff for all active ids so renderers clear highlights
+  for (const id of [...activeIds]) emit('tone/noteOff', { id });
+  activeIds.clear();
   keyActiveIndex.clear();
   downKeys.clear();
   sustainPedal = false;
@@ -70,16 +70,17 @@ function periodMultiplier(){ if(!coll) return 1; return Math.pow(2, (octaveShift
 function updatePeriodShiftUI(){ const mult = periodMultiplier(); elPeriodShift.textContent = `${octaveShift} (×${mult.toFixed(3)})`; }
 function noteOnFromKey(k: string){
   if(!coll) return; if(!(k in keyToIndex)) return;
-  const idx = keyToIndex[k];
-  const tone = coll.tones[idx]; if(!tone) return;
-  emit('tone/select', { index: idx });
-  emit('tone/noteOn', { index: idx, freqHz: tone.freqHz * periodMultiplier() });
-  keyActiveIndex.set(k, idx);
+  const pos = keyToIndex[k];
+  const tone = coll.tones[pos]; if(!tone) return;
+  emit('tone/select', { id: tone.id });
+  emit('tone/noteOn', { id: tone.id, freqHz: tone.freqHz * periodMultiplier() });
+  keyActiveIndex.set(k, tone.id);
 }
 function noteOffFromKey(k: string){
   if(!coll) return; if(!(k in keyToIndex)) return;
-  const idx = keyToIndex[k];
-  emit('tone/noteOff', { index: idx });
+  const pos = keyToIndex[k];
+  const tone = coll.tones[pos]; if(!tone) return;
+  emit('tone/noteOff', { id: tone.id });
   keyActiveIndex.delete(k);
 }
 
@@ -103,15 +104,15 @@ window.addEventListener('keyup', e => {
   const k = e.key;
   if (k === 'Shift'){ sustainPedal = false; (window as any).sustainPedal = sustainPedal;
     // Release any notes whose keyboard key is no longer physically held
-    for (const [key, idx] of [...keyActiveIndex.entries()]){
+    for (const [key, id] of [...keyActiveIndex.entries()]){
       if (!downKeys.has(key)){
-        emit('tone/noteOff', { index: idx });
+        emit('tone/noteOff', { id });
         keyActiveIndex.delete(key);
       }
     }
-    // Release mouse-sustained notes
-    const pedalMouse: Set<number> = (window as any).__pedalMouseIndices;
-    for (const idx of [...pedalMouse]){ emit('tone/noteOff', { index: idx }); pedalMouse.delete(idx); }
+    // Release mouse-sustained notes (id set)
+    const pedalMouse: Set<string> = (window as any).__pedalMouseIds;
+    for (const id of [...pedalMouse]){ emit('tone/noteOff', { id }); pedalMouse.delete(id); }
     refreshKV();
     return; }
   const low = k.toLowerCase();
@@ -211,10 +212,14 @@ function approxRatioFromCents(cents: number, maxDen=  64){
 }
 function refreshKV(){
   if(!coll){ kv.idx.textContent = kv.pos.textContent = kv.cents.textContent = kv.freq.textContent = kv.ratio.textContent = kv.combos.textContent = ''; return; }
-  if(activeIndices.size === 0){
+  if(activeIds.size === 0){
     kv.idx.textContent = kv.pos.textContent = kv.cents.textContent = kv.freq.textContent = kv.ratio.textContent = kv.combos.textContent = ''; return;
   }
-  const list = [...activeIndices].sort((a,b)=>a-b);
+  // Map ids to indices for display ordering
+  const idToIndex = new Map<string, number>();
+  coll.tones.forEach((t,i)=> idToIndex.set(t.id,i));
+  const listIds = [...activeIds];
+  const list = listIds.map(id=> idToIndex.get(id) ?? -1).filter(i=>i>=0).sort((a,b)=>a-b);
   // Determine if generator was specified in cents -> mark ratios as approximate
   const genParsed = lastParams?.generatorInterval;
   const approxFlag = genParsed ? genParsed.kind === 'cents' : false;
@@ -249,7 +254,7 @@ function refreshKV(){
   }
   kv.combos.textContent = toneLines.concat(pairs.length?['','Intervals:'].concat(pairs):[]).join('\n');
 }
-function updateKVByIndex(_index: number){ /* selection ignored when silent */ refreshKV(); }
+function updateKVById(_id: string){ /* selection ignored when silent */ refreshKV(); }
 
 function updatePeriodUI(){ /* no-op: single input now */ }
 function updateGenUI(){ /* no-op: single input now */ }
@@ -309,9 +314,9 @@ function rebuild(){
   const P = getParams();
   const ref = { refHz: P.refHz, refNoteCents: 0 };
   // Primary generator collection
-  const coll1 = stackGenerator(P.periodInterval, P.generatorInterval, { steps: P.steps, includeUnison: P.includeUnison }, ref);
+  const coll1 = stackGenerator(P.periodInterval, P.generatorInterval, { steps: P.steps, includeUnison: P.includeUnison }, ref, 'g1');
   if(P.generator2Interval){
-    const coll2 = stackGenerator(P.periodInterval, P.generator2Interval, { steps: P.steps2 ?? P.steps, includeUnison: false }, ref);
+    const coll2 = stackGenerator(P.periodInterval, P.generator2Interval, { steps: P.steps2 ?? P.steps, includeUnison: false }, ref, 'g2');
     // Merge tones (dedupe by posCents within ~0.5 cents)
     const merged: ToneCollection = { periodCents: coll1.periodCents, tones: [] };
     const pushUnique = (tones: ToneCollection['tones'])=>{
@@ -320,7 +325,9 @@ function rebuild(){
       }
     };
     pushUnique(coll1.tones);
-    pushUnique(coll2.tones.map(t=>({ ...t, index: t.index + 1000 })));// offset indices to avoid collisions
+    // For second generator keep original step in t.index but display logic previously offset by +1000.
+    // We retain underlying index but add display label semantics later; preserve id (already unique via prefix).
+    pushUnique(coll2.tones.map(t=>({ ...t })));
     merged.tones.sort((a,b)=>a.posCents-b.posCents);
     coll = merged;
   } else {
@@ -376,9 +383,9 @@ generator2Input.addEventListener('blur', ()=> rebuild());
 
 (async function main(){
   await initToneIfAvailable();
-  const offSel = on('tone/select', ({ index }) => updateKVByIndex(index));
-  const offOn = on('tone/noteOn', ({ index }) => { activeIndices.add(index); refreshKV(); });
-  const offOff = on('tone/noteOff', ({ index }) => { activeIndices.delete(index); refreshKV(); });
+  const offSel = on('tone/select', ({ id }) => updateKVById(id));
+  const offOn = on('tone/noteOn', ({ id }) => { activeIds.add(id); refreshKV(); });
+  const offOff = on('tone/noteOff', ({ id }) => { activeIds.delete(id); refreshKV(); });
   attachAudio();
   updatePeriodUI(); updateGenUI();
   mountOrUnmount();

@@ -28,19 +28,19 @@ export async function initToneIfAvailable(){
 }
 
 interface LiveVoice { osc: OscillatorNode; gain: GainNode; }
-const live: Map<number, LiveVoice> = new Map();
+const live: Map<string, LiveVoice> = new Map();
 
 export function panicAllNotes(){
   // Stop all WebAudio voices
   const ctx = audioCtx || null;
   const now = ctx ? ctx.currentTime : 0;
-  for (const [idx, v] of live.entries()){
+  for (const [id, v] of live.entries()){
     try {
       v.gain.gain.cancelScheduledValues(now);
       v.gain.gain.setValueAtTime(0, now);
       v.osc.stop(now + 0.01);
     } catch {}
-    live.delete(idx);
+    live.delete(id);
   }
   try {
     if (toneReady && synth){
@@ -52,9 +52,9 @@ export function panicAllNotes(){
 export function attachAudio(){
   const offs: Array<()=>void> = [];
   // Sustained poly note on
-  offs.push(on('tone/noteOn', ({ index, freqHz }) => {
-    if (live.has(index)) return; // already sounding
-    if (toneReady && synth){ synth.triggerAttack(freqHz, undefined, 0.85); (synth as any)._polyTracking ??= new Set(); (synth as any)._polyTracking.add(index); return; }
+  offs.push(on('tone/noteOn', ({ id, freqHz }) => {
+    if (live.has(id)) return; // already sounding
+    if (toneReady && synth){ synth.triggerAttack(freqHz, undefined, 0.85); (synth as any)._polyTracking ??= new Set(); (synth as any)._polyTracking.add(id); return; }
     const ctx = getCtx();
     if (ctx.state === 'suspended') { ctx.resume().catch(()=>{}); }
     const o = ctx.createOscillator(); const g = ctx.createGain();
@@ -64,17 +64,17 @@ export function attachAudio(){
   // route through masterGain
   if(!masterGain) masterGain = ctx.createGain(), masterGain.connect(ctx.destination);
   o.connect(g).connect(masterGain); o.start();
-    if((window as any)._audioDebug) console.log('[noteOn]', index, freqHz.toFixed(3));
-    live.set(index,{ osc:o, gain:g });
+    if((window as any)._audioDebug) console.log('[noteOn]', id, freqHz.toFixed(3));
+    live.set(id,{ osc:o, gain:g });
   }));
   // Sustained poly note off
-  offs.push(on('tone/noteOff', ({ index }) => {
-    if (toneReady && synth){ (synth as any)._polyTracking?.delete(index); synth.triggerRelease(); }
-    const v = live.get(index); if(!v) return; live.delete(index);
+  offs.push(on('tone/noteOff', ({ id }) => {
+    if (toneReady && synth){ (synth as any)._polyTracking?.delete(id); synth.triggerRelease(); }
+    const v = live.get(id); if(!v) return; live.delete(id);
     const ctx = getCtx(); const now=ctx.currentTime; const r=0.18;
     v.gain.gain.cancelScheduledValues(now); v.gain.gain.setTargetAtTime(0.0001, now, r/5);
     v.osc.stop(now + r);
-    if((window as any)._audioDebug) console.log('[noteOff]', index);
+    if((window as any)._audioDebug) console.log('[noteOff]', id);
   }));
   return () => offs.forEach(o=>o());
 }

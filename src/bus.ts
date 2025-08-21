@@ -1,5 +1,5 @@
 // Lightweight typed event bus using CustomEvent
-import type { ToneCollection, Tone, Interval } from "./core/tuning";
+import type { ToneCollection, Interval } from "./core/tuning";
 
 export type ViewMode = 'line' | 'circle' | 'lattice2d';
 export interface Params { periodCents: number; generator: Interval; steps: number; refHz: number; }
@@ -7,9 +7,10 @@ export interface Params { periodCents: number; generator: Interval; steps: numbe
 export interface AppEventMap {
   'view/change': { mode: ViewMode };
   'scale/update': { coll: ToneCollection; params: Params };
-  'tone/select': { index: number }; // single selection for info panel
-  'tone/noteOn': { index: number; freqHz: number }; // sustained poly note on
-  'tone/noteOff': { index: number }; // sustained poly note off
+  // Stable-id based tone events
+  'tone/select': { id: string };
+  'tone/noteOn': { id: string; freqHz: number };
+  'tone/noteOff': { id: string };
 }
 
 const target = new EventTarget();

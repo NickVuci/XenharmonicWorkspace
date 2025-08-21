@@ -15,6 +15,8 @@ export type Interval =
 export type Period = Interval; // usually 2/1 or 1200c
 
 export interface Tone {
+  /** Stable identity string (independent of ordering in the tones[] array). */
+  id: string;
   index: number;          // generator step index
   posCents: number;       // wrapped to [0, periodCents)
   ratio?: Ratio;          // when JI info is exact
@@ -68,7 +70,8 @@ export function stackGenerator(
   period: Period,
   generator: Interval,
   opts: StackOptions,
-  ref: RefPitch
+  ref: RefPitch,
+  idPrefix: string = 'g'
 ): ToneCollection {
   const periodCents = modPositive(intervalToCents(period), 1200 * 16); // guard
   const genCents = intervalToCents(generator);
@@ -81,7 +84,9 @@ export function stackGenerator(
     const posCents = wrap(centsAbs, periodCents); // position within period
     const freqHz = centsToHz(posCents - ref.refNoteCents, ref.refHz);
 
-    tones.push({ index: k, posCents, cents: centsAbs, freqHz });
+  // Compose stable id using prefix + step index (unison is step 0 even if excluded from list)
+  const id = `${idPrefix}-${k}`;
+  tones.push({ id, index: k, posCents, cents: centsAbs, freqHz });
   }
 
   // sort by position within the period (for drawing)
