@@ -42,9 +42,10 @@ let unmountCircle: (()=>void) | null = null;
 const activeIds = new Set<string>();
 
 // --- Keyboard Controls ---
-// Mapping rows; index into current scale, plus octave displacement
-const _rows = ['qwertyuiop','asdfghjkl','zxcvbnm'];
-const keyToIndex: Record<string, number> = {}; _rows.join('').split('').forEach((k,i)=> keyToIndex[k]=i);
+// Keyboard mapping order (bottom row first): z x c v b n m , . / then home row, then top row.
+// Period point (synthetic) occupies the index immediately after the last scale tone.
+const keySequence = 'zxcvbnm,./asdfghjkl;qwertyuiop[]';
+const keyToIndex: Record<string, number> = {}; keySequence.split('').forEach((k,i)=> keyToIndex[k]=i);
 const downKeys = new Set<string>();
 let octaveShift = 0; // number of periods transposed (uses current period cents)
 (window as any).periodShift = octaveShift;
@@ -71,17 +72,29 @@ function updatePeriodShiftUI(){ const mult = periodMultiplier(); elPeriodShift.t
 function noteOnFromKey(k: string){
   if(!coll) return; if(!(k in keyToIndex)) return;
   const pos = keyToIndex[k];
-  const tone = coll.tones[pos]; if(!tone) return;
-  emit('tone/select', { id: tone.id });
-  emit('tone/noteOn', { id: tone.id, freqHz: tone.freqHz * periodMultiplier() });
-  keyActiveIndex.set(k, tone.id);
+  if(pos < coll.tones.length){
+    const tone = coll.tones[pos]; if(!tone) return;
+    emit('tone/select', { id: tone.id });
+    emit('tone/noteOn', { id: tone.id, freqHz: tone.freqHz * periodMultiplier() });
+    keyActiveIndex.set(k, tone.id);
+  } else if (pos === coll.tones.length){
+    // Synthetic period tone (next after last scale tone)
+    const uni = coll.tones.find(t=> t.index===0);
+    if(!uni) return;
+    const periodFreq = uni.freqHz * Math.pow(2, coll.periodCents/1200);
+    emit('tone/select', { id: 'period' });
+    emit('tone/noteOn', { id: 'period', freqHz: periodFreq * periodMultiplier() });
+    keyActiveIndex.set(k, 'period');
+  }
 }
 function noteOffFromKey(k: string){
   if(!coll) return; if(!(k in keyToIndex)) return;
   const pos = keyToIndex[k];
-  const tone = coll.tones[pos]; if(!tone) return;
-  emit('tone/noteOff', { id: tone.id });
-  keyActiveIndex.delete(k);
+  if(pos < coll.tones.length){
+    const tone = coll.tones[pos]; if(!tone) return; emit('tone/noteOff', { id: tone.id }); keyActiveIndex.delete(k);
+  } else if (pos === coll.tones.length){
+    emit('tone/noteOff', { id: 'period' }); keyActiveIndex.delete(k);
+  }
 }
 
 window.addEventListener('keydown', e => {

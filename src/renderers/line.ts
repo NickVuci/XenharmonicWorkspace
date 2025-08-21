@@ -7,6 +7,7 @@ export function mountLine(canvas: HTMLCanvasElement){
   let active: Set<string> = new Set();
   // No persistent selection when silent
   let dotGeom: Array<{ x:number; y:number; r:number; tone: Tone }>=[];
+  let periodDot: { x:number; y:number; r:number; tone: Tone } | null = null; // synthetic period point
   const paddingX = 24;
 
   // Fixed drawing / layout height so height stays constant regardless of how many views are visible.
@@ -22,12 +23,13 @@ export function mountLine(canvas: HTMLCanvasElement){
   };
   const draw = ()=>{
     const ctx = canvas.getContext('2d')!; const w=canvas.width, h=canvas.height; ctx.clearRect(0,0,w,h); ctx.fillStyle='#0d1428'; ctx.fillRect(0,0,w,h);
-    if(!coll) return; dotGeom=[]; const mid=Math.round(h*0.5); const innerW = w - paddingX*2; const y=mid;
+  if(!coll) return; dotGeom=[]; periodDot=null; const mid=Math.round(h*0.5); const innerW = w - paddingX*2; const y=mid;
     ctx.strokeStyle='#263864'; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(8, mid); ctx.lineTo(w-8, mid); ctx.stroke();
     const r=7; const grad = ctx.createLinearGradient(0,0,0,h); grad.addColorStop(0,'#7aa2ff'); grad.addColorStop(1,'#7fff9a');
   // Determine if multi-generator (more than one unique prefix)
   const prefixes = new Set(coll.tones.map(t=> t.id.split('-')[0]));
   const multiGen = prefixes.size > 1;
+  let unisonTone: Tone | undefined = coll.tones.find(t=> t.index===0);
   for (const tone of coll.tones){
     const x = paddingX + (tone.posCents / coll.periodCents) * innerW;
     // Parse id pattern gN-stepIndex
@@ -49,9 +51,20 @@ export function mountLine(canvas: HTMLCanvasElement){
     ctx.fillText(label, x, y-10);
     dotGeom.push({ x, y, r:r+2, tone });
   }
+    // Synthetic period point aligned with right side (mirrors unison placement on left)
+    if(unisonTone){
+      const periodX = paddingX + innerW; // = w - paddingX
+      const periodFreq = unisonTone.freqHz * Math.pow(2, coll.periodCents/1200);
+      const periodTone: Tone = { id: 'period', index: unisonTone.index + 1, posCents: coll.periodCents, cents: coll.periodCents, freqHz: periodFreq, label: 'P' };
+      ctx.beginPath(); ctx.arc(periodX, y, r*2.2, 0, Math.PI*2); ctx.fillStyle='rgba(180,150,255,0.08)'; ctx.fill();
+      ctx.beginPath(); ctx.arc(periodX, y, r+1, 0, Math.PI*2); const gradP=ctx.createLinearGradient(0,0,0,h); gradP.addColorStop(0,'#c89bff'); gradP.addColorStop(1,'#9bd6ff'); ctx.fillStyle=gradP; ctx.strokeStyle='#4b2c7a'; ctx.lineWidth=1.5; ctx.fill(); ctx.stroke();
+      ctx.fillStyle='#e9dcff'; ctx.textAlign='center'; ctx.textBaseline='bottom'; ctx.font='12px system-ui, sans-serif'; ctx.fillText('P', periodX, y-10);
+      periodDot = { x: periodX, y, r: r+3, tone: periodTone };
+      dotGeom.push(periodDot);
+    }
     // Draw active highlights
     if (coll){
-      for (const id of active){ const t = coll.tones.find(tt=>tt.id===id); if(!t) continue; const x = paddingX + (t.posCents / coll.periodCents) * innerW; ctx.beginPath(); ctx.arc(x, y, 18, 0, Math.PI*2); ctx.strokeStyle='rgba(255,255,255,0.35)'; ctx.lineWidth=2; ctx.stroke(); }
+  for (const id of active){ const t = id==='period' && periodDot? periodDot.tone : coll.tones.find(tt=>tt.id===id); if(!t) continue; let x: number; if(id==='period' && periodDot) x = periodDot.x; else x = paddingX + (t.posCents / coll.periodCents) * innerW; ctx.beginPath(); ctx.arc(x, y, 18, 0, Math.PI*2); ctx.strokeStyle='rgba(255,255,255,0.35)'; ctx.lineWidth=2; ctx.stroke(); }
     }
   };
 
