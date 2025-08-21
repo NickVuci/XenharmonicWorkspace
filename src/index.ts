@@ -210,10 +210,19 @@ function mountOrUnmount(){
 }
 
 // --- Pitch Analysis integration (delegated) ---
-function renderPitchTable(coll: ToneCollection){ if(!paTable) return; paRenderTable({ table: paTable, selectionEl: paSel!, getPeriodMultiplier: ()=> periodMultiplier(), getLastParams: ()=> lastParams, getColl: ()=> coll }); }
-function updatePitchTableHz(coll: ToneCollection){ if(!paTable) return; paUpdateHz({ table: paTable, selectionEl: paSel!, getPeriodMultiplier: ()=> periodMultiplier(), getLastParams: ()=> lastParams, getColl: ()=> coll }); }
-function renderSelectionSummary(active: Set<string>, _coll: ToneCollection | null){ if(!paSel) return; paRenderSelection({ table: paTable!, selectionEl: paSel, getPeriodMultiplier: ()=> periodMultiplier(), getLastParams: ()=> lastParams, getColl: ()=> coll }, active); }
-function updateActiveRowHighlights(_coll: ToneCollection | null){ if(!paTable) return; highlightActive({ table: paTable, selectionEl: paSel!, getPeriodMultiplier: ()=> periodMultiplier(), getLastParams: ()=> lastParams, getColl: ()=> coll }, activeIds); }
+const paDepsBase = () => ({
+  table: paTable!,
+  selectionEl: paSel!,
+  getPeriodMultiplier: ()=> periodMultiplier(),
+  getLastParams: ()=> lastParams,
+  getColl: ()=> coll,
+  emit: (type: string, payload: any)=> emit(type as any, payload),
+  isActive: (id: string)=> activeIds.has(id)
+});
+function renderPitchTable(coll: ToneCollection){ if(!paTable) return; paRenderTable(paDepsBase()); }
+function updatePitchTableHz(coll: ToneCollection){ if(!paTable) return; paUpdateHz(paDepsBase()); }
+function renderSelectionSummary(active: Set<string>, _coll: ToneCollection | null){ if(!paSel) return; paRenderSelection(paDepsBase(), active); }
+function updateActiveRowHighlights(_coll: ToneCollection | null){ if(!paTable) return; highlightActive(paDepsBase(), activeIds); }
 
 function updatePeriodBlock(_coll: ToneCollection | null){ /* removed */ }
 
@@ -348,7 +357,7 @@ generator2Input.addEventListener('blur', ()=> rebuild());
 
 (async function main(){
   await initToneIfAvailable();
-  const offSel = on('tone/select', ({ id }) => {/* legacy no-op after refactor */});
+  const offSel = on('tone/select', ({ id }) => { /* selection event triggers highlight via renderSelectionSummary already */ });
   const offOn = on('tone/noteOn', ({ id }) => { activeIds.add(id); renderSelectionSummary(activeIds, coll); updateActiveRowHighlights(coll); });
   const offOff = on('tone/noteOff', ({ id }) => { activeIds.delete(id); renderSelectionSummary(activeIds, coll); updateActiveRowHighlights(coll); });
   attachAudio();

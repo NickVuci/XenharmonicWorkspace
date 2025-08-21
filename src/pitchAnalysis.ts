@@ -13,6 +13,8 @@ export interface PitchAnalysisDeps {
   getPeriodMultiplier(): number;
   getLastParams(): LastParams | null;
   getColl(): ToneCollection | null;
+  emit: (type: string, payload: any)=> void;
+  isActive: (id: string)=> boolean;
 }
 
 export function renderPitchTable(deps: PitchAnalysisDeps){
@@ -53,6 +55,33 @@ export function renderPitchTable(deps: PitchAnalysisDeps){
                         `<td>${periodRatioStr}</td>`+
                         `<td data-hz="1" data-basehz="${periodBaseHz}">${(periodBaseHz * deps.getPeriodMultiplier()).toFixed(1)}</td>`;
   tbody.appendChild(periodRow);
+  // Attach delegated click handler once
+  if(!(deps.table as any)._paClickBound){
+    deps.table.addEventListener('click', e=>{
+      const tr = (e.target as HTMLElement).closest('tr');
+      if(!tr) return;
+      if(!deps.table.contains(tr)) return; // safety
+      const id = tr.getAttribute('data-tone-id'); if(!id) return;
+      const collNow = deps.getColl(); if(!collNow) return;
+      if(deps.isActive(id)){
+        deps.emit('tone/noteOff', { id });
+      } else {
+        if(id==='period'){
+          const uni = collNow.tones.find(t=> t.index===0) || collNow.tones[0];
+          if(!uni) return;
+          const freq = uni.freqHz * Math.pow(2, collNow.periodCents/1200) * deps.getPeriodMultiplier();
+          deps.emit('tone/select', { id });
+          deps.emit('tone/noteOn', { id, freqHz: freq });
+        } else {
+          const tone = collNow.tones.find(t=> t.id===id); if(!tone) return;
+            const freq = tone.freqHz * deps.getPeriodMultiplier();
+            deps.emit('tone/select', { id });
+            deps.emit('tone/noteOn', { id, freqHz: freq });
+        }
+      }
+    });
+    (deps.table as any)._paClickBound = true;
+  }
 }
 
 export function updatePitchTableHz(deps: PitchAnalysisDeps){
