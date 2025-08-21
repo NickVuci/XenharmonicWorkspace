@@ -45,6 +45,8 @@ let octaveShift = 0; // in number of periods (assuming period is an octave-like 
 let sustainPedal = false; // Shift key acts as pedal
 // Track which scale index each keyboard key currently holds sounding
 const keyActiveIndex = new Map<string, number>();
+// Track mouse notes being held only by sustain (not by keyboard)
+(window as any).__pedalMouseIndices ||= new Set<number>();
 
 function panic(){
   // Emit noteOff for all active indices so renderers clear highlights
@@ -53,6 +55,7 @@ function panic(){
   keyActiveIndex.clear();
   downKeys.clear();
   sustainPedal = false;
+  (window as any).sustainPedal = sustainPedal;
   panicAllNotes();
   refreshKV();
 }
@@ -81,7 +84,8 @@ window.addEventListener('keydown', e => {
   const k = e.key;
   // Panic (` or ~ key - typically ` key code is '`')
   if (k === '`'){ panic(); return; }
-  if (k === 'Shift'){ sustainPedal = true; return; }
+  if (k === 'Shift'){ sustainPedal = true; (window as any).sustainPedal = sustainPedal; return; }
+  (window as any).sustainPedal = sustainPedal; // keep window state in sync
   if (k === 'ArrowUp'){ octaveShift += 1; return; }
   if (k === 'ArrowDown'){ octaveShift -= 1; return; }
   const low = k.toLowerCase();
@@ -92,7 +96,7 @@ window.addEventListener('keydown', e => {
 });
 window.addEventListener('keyup', e => {
   const k = e.key;
-  if (k === 'Shift'){ sustainPedal = false;
+  if (k === 'Shift'){ sustainPedal = false; (window as any).sustainPedal = sustainPedal;
     // Release any notes whose keyboard key is no longer physically held
     for (const [key, idx] of [...keyActiveIndex.entries()]){
       if (!downKeys.has(key)){
@@ -100,6 +104,9 @@ window.addEventListener('keyup', e => {
         keyActiveIndex.delete(key);
       }
     }
+    // Release mouse-sustained notes
+    const pedalMouse: Set<number> = (window as any).__pedalMouseIndices;
+    for (const idx of [...pedalMouse]){ emit('tone/noteOff', { index: idx }); pedalMouse.delete(idx); }
     refreshKV();
     return; }
   const low = k.toLowerCase();

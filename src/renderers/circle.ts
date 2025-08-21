@@ -27,12 +27,20 @@ export function mountCircle(canvas: HTMLCanvasElement){
   const offSel   = on('tone/select', ({ index })=>{ /* ignore persistent selection */ draw(); });
   const offOn = on('tone/noteOn', ({ index })=>{ active.add(index); draw(); });
   const offOff = on('tone/noteOff', ({ index })=>{ active.delete(index); draw(); });
-  let pointerDown=false;
-  const noteOnAt = (clientX:number, clientY:number)=>{ const t = pick(clientX, clientY); if(!t||!coll) return; const idx=coll.tones.findIndex(x=>x===t); if(idx<0) return; if(!active.has(idx)){ active.add(idx); emit('tone/select', { index: idx }); emit('tone/noteOn', { index: idx, freqHz: t.freqHz }); draw(); } };
-  const noteOffAt = (clientX:number, clientY:number)=>{ const t = pick(clientX, clientY); if(!t||!coll) return; const idx=coll.tones.findIndex(x=>x===t); if(idx<0) return; if(active.has(idx)){ active.delete(idx); emit('tone/noteOff', { index: idx }); draw(); } };
-  canvas.addEventListener('pointerdown', (e)=>{ pointerDown=true; if(e.button===2){ noteOffAt(e.clientX,e.clientY); } else { noteOnAt(e.clientX,e.clientY); } });
-  canvas.addEventListener('pointermove', (e)=>{ if(!pointerDown) return; if(e.buttons===2){ noteOffAt(e.clientX,e.clientY); } else { noteOnAt(e.clientX,e.clientY); } });
-  window.addEventListener('pointerup', ()=>{ pointerDown=false; });
+  let pointerDown=false; let pointerIndices = new Set<number>();
+  const pedalMouse: Set<number> = (window as any).__pedalMouseIndices ?? new Set();
+  const noteOnAt = (clientX:number, clientY:number)=>{ const t = pick(clientX, clientY); if(!t||!coll) return; const idx=coll.tones.findIndex(x=>x===t); if(idx<0) return; const sustain = !!(window as any).sustainPedal; if(!sustain){ for (const old of [...pointerIndices]){ if(old!==idx) releaseIdx(old); } pointerIndices.clear(); }
+    if(!active.has(idx)){ active.add(idx); emit('tone/select', { index: idx }); emit('tone/noteOn', { index: idx, freqHz: t.freqHz }); if(sustain) pedalMouse.add(idx); }
+    pointerIndices.add(idx); draw(); };
+  const releaseIdx = (idx:number)=>{ if(active.has(idx)){ active.delete(idx); emit('tone/noteOff', { index: idx }); pedalMouse.delete(idx); pointerIndices.delete(idx); } };
+  canvas.addEventListener('pointerdown', (e)=>{ if(e.button!==0) return; pointerDown=true; pointerIndices.clear(); noteOnAt(e.clientX,e.clientY); });
+  canvas.addEventListener('pointermove', (e)=>{ if(!pointerDown) return; if(e.buttons===0){ pointerDown=false; return; }
+    const before = new Set(pointerIndices);
+    noteOnAt(e.clientX,e.clientY);
+    const sustain = !!(window as any).sustainPedal;
+    if(!sustain){ for(const idx of [...before]) if(!pointerIndices.has(idx)) releaseIdx(idx); }
+  });
+  window.addEventListener('pointerup', ()=>{ if(!pointerDown) return; pointerDown=false; const sustain = !!(window as any).sustainPedal; if(!sustain){ for(const idx of [...pointerIndices]) releaseIdx(idx); pointerIndices.clear(); draw(); } else { for(const idx of pointerIndices) pedalMouse.add(idx); pointerIndices.clear(); } });
   canvas.addEventListener('contextmenu', e=>{ e.preventDefault(); });
   window.addEventListener('resize', resize, { passive:true });
   resize();
