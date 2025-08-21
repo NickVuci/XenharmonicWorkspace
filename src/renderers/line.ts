@@ -10,7 +10,7 @@ export function mountLine(canvas: HTMLCanvasElement){
   const paddingX = 24;
 
   // Fixed drawing / layout height so height stays constant regardless of how many views are visible.
-  const FIXED_HEIGHT_PX = 340; // display pixels; adjust if desired
+  const FIXED_HEIGHT_PX = 500; // display pixels; adjust if desired
   const resize = ()=>{
     const dpr = Math.max(1, window.devicePixelRatio || 1);
     // Force consistent layout height (CSS pixel height) independent of parent layout changes

@@ -8,7 +8,7 @@ export function mountCircle(canvas: HTMLCanvasElement){
   let dotGeom: Array<{ x:number; y:number; r:number; tone: Tone }>=[];
 
   // Fixed drawing / layout height (keeps circle view height stable even when views are toggled)
-  const FIXED_HEIGHT_PX = 340; // match line view for consistency
+  const FIXED_HEIGHT_PX = 500; // match line view for consistency
   const resize = ()=>{
     const dpr = Math.max(1, window.devicePixelRatio || 1);
     canvas.style.height = FIXED_HEIGHT_PX + 'px';
@@ -21,7 +21,7 @@ export function mountCircle(canvas: HTMLCanvasElement){
     const ctx = canvas.getContext('2d')!; const w=canvas.width, h=canvas.height; ctx.clearRect(0,0,w,h); ctx.fillStyle='#0d1428'; ctx.fillRect(0,0,w,h);
   if(!coll) return; dotGeom=[]; const cx=w/2, cy=h/2;
   // Radius: fill more of canvas while reserving margin for tick labels & highlights
-  const margin = 10; // px reserved from edge for labels/outer glow
+  const margin = 30; // px reserved from edge for labels/outer glow
   const R = Math.max(40, (Math.min(w,h)/2) - margin);
     ctx.beginPath(); ctx.arc(cx,cy,R,0,Math.PI*2); ctx.strokeStyle='#263864'; ctx.lineWidth=2; ctx.stroke();
     ctx.font='12px system-ui, sans-serif'; ctx.fillStyle='#567'; ctx.textAlign='center'; ctx.textBaseline='middle';
