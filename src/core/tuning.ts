@@ -51,6 +51,54 @@ export function bgcd(a: bigint, b: bigint): bigint {
 export const ratioMul = (a: Ratio, b: Ratio): Ratio => toRatio(a.n * b.n, a.d * b.d);
 export const ratioDiv = (a: Ratio, b: Ratio): Ratio => toRatio(a.n * b.d, a.d * b.n);
 
+/** Compare two ratios (a ? b). Returns -1,0,1 */
+export function ratioCompare(a: Ratio, b: Ratio): number {
+  const left = a.n * b.d;
+  const right = b.n * a.d;
+  return left === right ? 0 : (left > right ? 1 : -1);
+}
+
+/** r^k (k >=0) via fast exponentiation */
+export function ratioPow(r: Ratio, k: number): Ratio {
+  if (k < 0) throw new Error('ratioPow: negative exponent not supported');
+  let result = toRatio(1n,1n);
+  if (k === 0) return result;
+  let base = r;
+  let exp = BigInt(k);
+  while (exp > 0n){
+    if (exp & 1n) result = ratioMul(result, base);
+    exp >>= 1n;
+    if (exp) base = ratioMul(base, base);
+  }
+  return result;
+}
+
+/** Wrap ratio within period by dividing out period while >= period (simple loop adequate for small k). */
+export function wrapRatioUnderPeriod(r: Ratio, period?: Ratio): Ratio {
+  if (!period) return r;
+  // Safety against pathological infinite loop: break if r equals 1/1 or period==1/1
+  if (period.n === period.d) return r; // degenerate period
+  while (ratioCompare(r, period) >= 0){
+    r = ratioDiv(r, period);
+  }
+  return r;
+}
+
+// Cents cache for ratios to avoid repeated log calls
+const _ratioCentsCache = new Map<string, number>();
+export function ratioCentsCached(r: Ratio): number {
+  const key = r.n + '/' + r.d;
+  let v = _ratioCentsCache.get(key);
+  if (v === undefined){
+    v = ratioToCents(r);
+    _ratioCentsCache.set(key, v);
+  }
+  return v;
+}
+
+/** Format ratio as string n/d */
+export function formatRatio(r: Ratio): string { return `${r.n}/${r.d}`; }
+
 export function ratioToCents(r: Ratio): number {
   // 1200 * log2(n/d) = 1200 * ln(n/d) / ln(2)
   return 1200 * (Math.log(Number(r.n)) - Math.log(Number(r.d))) / Math.log(2);
@@ -75,18 +123,30 @@ export function stackGenerator(
 ): ToneCollection {
   const periodCents = modPositive(intervalToCents(period), 1200 * 16); // guard
   const genCents = intervalToCents(generator);
+  const periodRatio = period.kind === 'ratio' ? period.ratio : undefined;
+  const genRatio = generator.kind === 'ratio' ? generator.ratio : undefined;
+
+  const USE_RATIO = !!genRatio; // exact path only if generator is ratio; period ratio optional for wrapping
+  const EXP_LIMIT = 64; // safeguard against huge bigint growth
 
   const tones: Tone[] = [];
   const start = opts.includeUnison === false ? 1 : 0;
 
   for (let k = start; k < opts.steps; k++) {
     const centsAbs = k * genCents;
-    const posCents = wrap(centsAbs, periodCents); // position within period
+    let posCents: number;
+    let wrappedRatio: Ratio | undefined;
+    if (USE_RATIO && k <= EXP_LIMIT){
+      // derive generator^k
+      const pow = k === 0 ? toRatio(1n,1n) : ratioPow(genRatio!, k);
+      wrappedRatio = wrapRatioUnderPeriod(pow, periodRatio);
+      posCents = ratioCentsCached(wrappedRatio);
+    } else {
+      posCents = wrap(centsAbs, periodCents);
+    }
     const freqHz = centsToHz(posCents - ref.refNoteCents, ref.refHz);
-
-  // Compose stable id using prefix + step index (unison is step 0 even if excluded from list)
-  const id = `${idPrefix}-${k}`;
-  tones.push({ id, index: k, posCents, cents: centsAbs, freqHz });
+    const id = `${idPrefix}-${k}`;
+    tones.push({ id, index: k, posCents, cents: centsAbs, freqHz, ...(wrappedRatio? { ratio: wrappedRatio }: {}) });
   }
 
   // sort by position within the period (for drawing)
