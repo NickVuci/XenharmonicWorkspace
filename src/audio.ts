@@ -3,6 +3,7 @@ import { on } from './bus';
 
 let audioCtx: AudioContext | null = null;
 function getCtx(){ return audioCtx ??= new (window.AudioContext || (window as any).webkitAudioContext)(); }
+export async function resumeCtx(){ try { const ctx = getCtx(); if(ctx.state==='suspended'){ await ctx.resume(); if((window as any)._audioDebug) console.log('[audio] resumed'); } } catch{} }
 let toneReady = false as boolean; let synth: any = null;
 
 export async function initToneIfAvailable(){
@@ -45,11 +46,13 @@ export function attachAudio(){
     if (live.has(index)) return; // already sounding
     if (toneReady && synth){ synth.triggerAttack(freqHz, undefined, 0.85); (synth as any)._polyTracking ??= new Set(); (synth as any)._polyTracking.add(index); return; }
     const ctx = getCtx();
+    if (ctx.state === 'suspended') { ctx.resume().catch(()=>{}); }
     const o = ctx.createOscillator(); const g = ctx.createGain();
     o.type='sine'; o.frequency.setValueAtTime(freqHz, ctx.currentTime);
     const now=ctx.currentTime; const a=0.01; const peak=0.22;
     g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(peak, now+a);
     o.connect(g).connect(ctx.destination); o.start();
+    if((window as any)._audioDebug) console.log('[noteOn]', index, freqHz.toFixed(3));
     live.set(index,{ osc:o, gain:g });
   }));
   // Sustained poly note off
@@ -59,6 +62,10 @@ export function attachAudio(){
     const ctx = getCtx(); const now=ctx.currentTime; const r=0.18;
     v.gain.gain.cancelScheduledValues(now); v.gain.gain.setTargetAtTime(0.0001, now, r/5);
     v.osc.stop(now + r);
+    if((window as any)._audioDebug) console.log('[noteOff]', index);
   }));
   return () => offs.forEach(o=>o());
 }
+
+// Manual test helper for debugging
+(window as any)._testBeep = (freq=440)=>{ const ctx = getCtx(); if(ctx.state==='suspended') ctx.resume(); const o=ctx.createOscillator(); const g=ctx.createGain(); o.frequency.value=freq; g.gain.value=0.2; o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime+0.25); };
