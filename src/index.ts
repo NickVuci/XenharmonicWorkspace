@@ -18,6 +18,7 @@ const steps = document.querySelector<HTMLInputElement>("#steps")!;
 const includeUnison = document.querySelector<HTMLInputElement>("#includeUnison")!;
 const refHz = document.querySelector<HTMLInputElement>("#refHz")!;
 const rebuildBtn = document.querySelector<HTMLButtonElement>("#rebuild")!;
+const volumeSlider = document.querySelector<HTMLInputElement>("#volume")!;
 
 const kv = {
   idx: document.querySelector("#kv-index")!,
@@ -198,6 +199,8 @@ function updateGenUI(){ /* no-op: single input now */ }
 periodInput.addEventListener('blur', rebuild);
 generatorInput.addEventListener('blur', rebuild);
 rebuildBtn.addEventListener('click', rebuild);
+volumeSlider.addEventListener('input', async ()=>{ try { const v = Number(volumeSlider.value)||0; (window as any).__setMasterVolume?.(v); } catch{} });
+volumeSlider.addEventListener('change', async ()=>{ /* ensure ctx resumed after explicit user action */ try { const ctx = (window as any).AudioContextInstance; } catch{} });
 
 function rebuild(){
   const P = getParams();
