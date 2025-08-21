@@ -24,8 +24,6 @@ export function mountLine(canvas: HTMLCanvasElement){
     const ctx = canvas.getContext('2d')!; const w=canvas.width, h=canvas.height; ctx.clearRect(0,0,w,h); ctx.fillStyle='#0d1428'; ctx.fillRect(0,0,w,h);
     if(!coll) return; dotGeom=[]; const mid=Math.round(h*0.5); const innerW = w - paddingX*2; const y=mid;
     ctx.strokeStyle='#263864'; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(8, mid); ctx.lineTo(w-8, mid); ctx.stroke();
-    ctx.fillStyle='#567'; ctx.textAlign='center'; ctx.textBaseline='top'; ctx.font='12px system-ui, sans-serif';
-    for (const p of [0,0.25,0.5,0.75,1]){ const x=Math.round(p*innerW+paddingX); ctx.strokeStyle='#1a284b'; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(x,y-28); ctx.lineTo(x,y+28); ctx.stroke(); ctx.fillText(Math.round(p*100)+'%', x, y+30); }
     const r=7; const grad = ctx.createLinearGradient(0,0,0,h); grad.addColorStop(0,'#7aa2ff'); grad.addColorStop(1,'#7fff9a');
   // Determine if multi-generator (more than one unique prefix)
   const prefixes = new Set(coll.tones.map(t=> t.id.split('-')[0]));
