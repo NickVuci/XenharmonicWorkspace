@@ -15,9 +15,7 @@ const canvasCirc = document.querySelector<HTMLCanvasElement>('#stage-circle')!;
 const periodInput = document.querySelector<HTMLInputElement>("#periodInput")!;
 const generatorInput = document.querySelector<HTMLInputElement>("#generatorInput")!;
 const steps = document.querySelector<HTMLInputElement>("#steps")!;
-const includeUnison = document.querySelector<HTMLInputElement>("#includeUnison")!;
 const refHz = document.querySelector<HTMLInputElement>("#refHz")!;
-const rebuildBtn = document.querySelector<HTMLButtonElement>("#rebuild")!;
 const volumeSlider = document.querySelector<HTMLInputElement>("#volume")!;
 
 const kv = {
@@ -142,7 +140,7 @@ function getParams(){
     ) : periodI.cents,
     generator: genI,
     steps: Math.max(1, Number(steps.value||1)),
-    includeUnison: includeUnison.checked,
+  includeUnison: true,
     refHz: Number(refHz.value||392),
   };
   // normalize inputs to canonical display
@@ -195,10 +193,9 @@ function updatePeriodUI(){ /* no-op: single input now */ }
 function updateGenUI(){ /* no-op: single input now */ }
 
 [chkLine, chkCircle].forEach(el => el.addEventListener('change', mountOrUnmount));
-[periodInput, generatorInput, steps, includeUnison, refHz].forEach(el => el.addEventListener('change', rebuild));
+[periodInput, generatorInput, steps, refHz].forEach(el => el.addEventListener('input', rebuild));
 periodInput.addEventListener('blur', rebuild);
 generatorInput.addEventListener('blur', rebuild);
-rebuildBtn.addEventListener('click', rebuild);
 volumeSlider.addEventListener('input', async ()=>{ try { const v = Number(volumeSlider.value)||0; (window as any).__setMasterVolume?.(v); } catch{} });
 volumeSlider.addEventListener('change', async ()=>{ /* ensure ctx resumed after explicit user action */ try { const ctx = (window as any).AudioContextInstance; } catch{} });
 

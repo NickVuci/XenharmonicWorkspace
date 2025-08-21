@@ -2,7 +2,7 @@
 import type { ToneCollection, Tone, Interval } from "./core/tuning";
 
 export type ViewMode = 'line' | 'circle' | 'lattice2d';
-export interface Params { periodCents: number; generator: Interval; steps: number; includeUnison: boolean; refHz: number; }
+export interface Params { periodCents: number; generator: Interval; steps: number; refHz: number; }
 
 export interface AppEventMap {
   'view/change': { mode: ViewMode };
