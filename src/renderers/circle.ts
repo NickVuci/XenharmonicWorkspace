@@ -19,7 +19,10 @@ export function mountCircle(canvas: HTMLCanvasElement){
   };
   const draw = ()=>{
     const ctx = canvas.getContext('2d')!; const w=canvas.width, h=canvas.height; ctx.clearRect(0,0,w,h); ctx.fillStyle='#0d1428'; ctx.fillRect(0,0,w,h);
-    if(!coll) return; dotGeom=[]; const cx=w/2, cy=h/2; const R=Math.max(40, Math.min(w,h)*0.36);
+  if(!coll) return; dotGeom=[]; const cx=w/2, cy=h/2;
+  // Radius: fill more of canvas while reserving margin for tick labels & highlights
+  const margin = 10; // px reserved from edge for labels/outer glow
+  const R = Math.max(40, (Math.min(w,h)/2) - margin);
     ctx.beginPath(); ctx.arc(cx,cy,R,0,Math.PI*2); ctx.strokeStyle='#263864'; ctx.lineWidth=2; ctx.stroke();
     ctx.font='12px system-ui, sans-serif'; ctx.fillStyle='#567'; ctx.textAlign='center'; ctx.textBaseline='middle';
     for (const p of [0,0.25,0.5,0.75,1]){ const a=-Math.PI/2 + Math.PI*2*p; const x1=cx+Math.cos(a)*(R-14), y1=cy+Math.sin(a)*(R-14); const x2=cx+Math.cos(a)*(R+10), y2=cy+Math.sin(a)*(R+10); ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.strokeStyle='#1a284b'; ctx.lineWidth=1; ctx.stroke(); const lx=cx+Math.cos(a)*(R+24), ly=cy+Math.sin(a)*(R+24); ctx.fillText(Math.round(p*100)+'%', lx, ly); }
