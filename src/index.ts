@@ -1,4 +1,6 @@
 import { toRatio, type Interval, type ToneCollection, stackGenerator, type Tone } from './core/tuning';
+import { approxRatioFromCents, flushApproxRatioCache, approxRatioStats, attachApproxRatioDebugToWindow } from './ratioApprox';
+import { renderPitchTable as paRenderTable, updatePitchTableHz as paUpdateHz, renderSelectionSummary as paRenderSelection, highlightActive } from './pitchAnalysis';
 import { emit, on } from './bus';
 import { initToneIfAvailable, attachAudio, panicAllNotes } from './audio';
 import { mountLine } from './renderers/line';
@@ -207,150 +209,11 @@ function mountOrUnmount(){
   if (coll) emit('scale/update', { coll, params: getParams() });
 }
 
-// --- Ratio Approximation Cache ---
-// Quantize cents to 0.1c resolution and normalize to pitch class (mod 1200) for cache key.
-const _approxRatioCache = new Map<string, { n:number; d:number; ratio:string }>();
-const _approxRatioStats = { calls:0, hits:0, misses:0 };
-function approxRatioFromCents(cents: number, maxDen = 64){
-  // Normalize to [0,1200) for pitch class equivalence
-  const norm = ((cents % 1200) + 1200) % 1200;
-  const quant = Math.round(norm * 10); // 0.1 cent bins
-  const key = maxDen + '|' + quant;
-  _approxRatioStats.calls++;
-  const hit = _approxRatioCache.get(key);
-  if(hit){ _approxRatioStats.hits++; return hit; }
-  _approxRatioStats.misses++;
-  const target = Math.pow(2, norm/1200);
-  let bestN=1, bestD=1, bestErr=Infinity;
-  for(let d=1; d<=maxDen; d++){
-    const n = Math.round(target*d);
-    if(n<1) continue;
-    const val = n/d;
-    const err = Math.abs(Math.log(val/target));
-    if(err < bestErr){ bestErr=err; bestN=n; bestD=d; }
-  }
-  const res = { n: bestN, d: bestD, ratio: bestN + '/' + bestD };
-  _approxRatioCache.set(key, res);
-  return res;
-}
-// Debug helper (optional)
-(window as any).flushApproxRatioCache = ()=> _approxRatioCache.clear();
-(window as any).approxRatioStats = ()=> ({ ..._approxRatioStats, hitRate: _approxRatioStats.calls? (_approxRatioStats.hits/_approxRatioStats.calls):0 });
-function updateKVById(_id: string){ /* legacy removed */ }
-
-// ---------- Pitch Analysis Panel (WIP) ----------
-function renderPitchTable(coll: ToneCollection){
-  if(!paTable) return;
-  const tbody = paTable.querySelector('tbody')!;
-  tbody.innerHTML='';
-  const multiGen = !!lastParams?.generator2Interval;
-  let ordinal = 0;
-  for(const t of coll.tones){
-    const tr = document.createElement('tr');
-    tr.setAttribute('data-tone-id', t.id);
-    const ratioStr = t.ratio ? `${t.ratio.n}/${t.ratio.d}` : ('~'+approxRatioFromCents(t.posCents).ratio);
-    let displayId = '';
-    const m = t.id.match(/^g(\d+)-(\d+)$/);
-    if(m){ const g=m[1]; const s=m[2]; displayId = multiGen ? `${g}-${s}` : s; }
-    else displayId = t.id;
-    tr.innerHTML = `<td style="padding:2px 4px;">${ordinal}</td>`+
-                   `<td>${displayId}</td>`+
-                   `<td>${t.posCents.toFixed(1)}</td>`+
-                   `<td style=\"text-align:center;\">${ratioStr}</td>`+
-                   `<td data-hz="1" data-basehz="${t.freqHz}">${(t.freqHz * periodMultiplier()).toFixed(1)}</td>`;
-    tbody.appendChild(tr);
-    ordinal++;
-  }
-  // Append period row
-  const periodRow = document.createElement('tr');
-  periodRow.setAttribute('data-tone-id','period');
-  const periodRatioStr = lastParams?.periodInterval.kind==='ratio'
-    ? `${lastParams.periodInterval.ratio.n}/${lastParams.periodInterval.ratio.d}`
-    : ('~'+approxRatioFromCents(coll.periodCents).ratio);
-  const uni = coll.tones.find(t=> t.index===0) || coll.tones[0];
-  const periodBaseHz = uni ? uni.freqHz * Math.pow(2, coll.periodCents/1200) : 0;
-  periodRow.innerHTML = `<td style="padding:2px 4px;">${ordinal}</td>`+
-                        `<td>P</td>`+
-                        `<td>${coll.periodCents.toFixed(1)}</td>`+
-                        `<td style=\"text-align:center;\">${periodRatioStr}</td>`+
-                        `<td data-hz="1" data-basehz="${periodBaseHz}">${(periodBaseHz * periodMultiplier()).toFixed(1)}</td>`;
-  tbody.appendChild(periodRow);
-  updateActiveRowHighlights(coll);
-}
-
-function updatePitchTableHz(coll: ToneCollection){
-  if(!paTable) return; if(!coll) return;
-  const tbody = paTable.querySelector('tbody'); if(!tbody) return;
-  // Map tone ids to hz cells by row order
-  const rows = Array.from(tbody.querySelectorAll('tr'));
-  const mult = periodMultiplier();
-  for(const row of rows){
-    const cell = row.querySelector('[data-hz]') as HTMLElement | null;
-    if(!cell) continue;
-    const base = Number(cell.getAttribute('data-basehz'));
-    if(!isFinite(base)) continue;
-  cell.textContent = (base * mult).toFixed(1);
-  }
-}
-
-function renderSelectionSummary(active: Set<string>, coll: ToneCollection | null){
-  if(!paSel) return;
-  if(!coll || active.size===0){ paSel.textContent=''; updateActiveRowHighlights(coll); return; }
-  const ids = [...active];
-  const idMap = new Map(coll.tones.map(t=>[t.id,t] as const));
-  const tones: Tone[] = [];
-  // Build tone list; include synthetic period if chosen
-  for(const id of ids){
-    if(id==='period'){
-      const uni = coll.tones.find(t=> t.index===0) || coll.tones[0];
-      const baseHz = uni ? uni.freqHz : 0;
-      const periodHz = baseHz * Math.pow(2, coll.periodCents/1200);
-      const periodTone: Tone & { ratio?: { n: bigint; d: bigint } } = {
-        id:'period', index: coll.tones.length, posCents: coll.periodCents, cents: coll.periodCents, freqHz: periodHz, ratio: lastParams?.periodInterval.kind==='ratio'? lastParams.periodInterval.ratio: undefined
-      } as any;
-      tones.push(periodTone);
-    } else {
-      const t = idMap.get(id); if(t) tones.push(t);
-    }
-  }
-  if(tones.length<=1){ paSel.textContent=''; updateActiveRowHighlights(coll); return; }
-  // Sort by posCents
-  tones.sort((a,b)=>a.posCents-b.posCents);
-  const base = tones[0];
-  const periodC = coll.periodCents;
-  function normDelta(c:number){ let d = c - base.posCents; if(d<0) d += periodC; // keep 0..period
-    if(d>periodC) d%=periodC; return d; }
-  function gcdBig(a: bigint, b: bigint): bigint { while(b!==0n){ const t=a%b; a=b; b=t; } return a<0n? -a:a; }
-  function intervalRatio(tone: Tone){
-    if(!tone.ratio || !base.ratio) return null;
-    const n = (tone.ratio.n * base.ratio.d);
-    const d = (tone.ratio.d * base.ratio.n);
-    let gn = gcdBig(n,d); return { n: n/gn, d: d/gn };
-  }
-  const intervals = tones.slice(1).map(t=>{
-    const cents = normDelta(t.posCents);
-    let centsAdj = cents; // choose shorter direction if > period/2
-    if(centsAdj>periodC/2) centsAdj = centsAdj - periodC;
-    const rExact = intervalRatio(t);
-    const rStr = rExact? `${rExact.n}/${rExact.d}` : ('~'+approxRatioFromCents(((t.posCents%periodC)+periodC)%periodC).ratio);
-    return { cents: centsAdj, ratio: rStr };
-  });
-  // Format
-  const parts = intervals.map(i=> `${i.cents.toFixed(1)}c(${i.ratio})`);
-  paSel.textContent = parts.join('  ');
-  updateActiveRowHighlights(coll);
-}
-
-function updateActiveRowHighlights(coll: ToneCollection | null){
-  if(!paTable) return;
-  const rows = paTable.querySelectorAll('tbody tr');
-  rows.forEach(r=> r.classList.remove('pa-row-active'));
-  if(!coll) return;
-  activeIds.forEach(id=>{
-    const r = paTable.querySelector(`tbody tr[data-tone-id="${id}"]`);
-    if(r) r.classList.add('pa-row-active');
-  });
-}
+// --- Pitch Analysis integration (delegated) ---
+function renderPitchTable(coll: ToneCollection){ if(!paTable) return; paRenderTable({ table: paTable, selectionEl: paSel!, getPeriodMultiplier: ()=> periodMultiplier(), getLastParams: ()=> lastParams, getColl: ()=> coll }); }
+function updatePitchTableHz(coll: ToneCollection){ if(!paTable) return; paUpdateHz({ table: paTable, selectionEl: paSel!, getPeriodMultiplier: ()=> periodMultiplier(), getLastParams: ()=> lastParams, getColl: ()=> coll }); }
+function renderSelectionSummary(active: Set<string>, _coll: ToneCollection | null){ if(!paSel) return; paRenderSelection({ table: paTable!, selectionEl: paSel, getPeriodMultiplier: ()=> periodMultiplier(), getLastParams: ()=> lastParams, getColl: ()=> coll }, active); }
+function updateActiveRowHighlights(_coll: ToneCollection | null){ if(!paTable) return; highlightActive({ table: paTable, selectionEl: paSel!, getPeriodMultiplier: ()=> periodMultiplier(), getLastParams: ()=> lastParams, getColl: ()=> coll }, activeIds); }
 
 function updatePeriodBlock(_coll: ToneCollection | null){ /* removed */ }
 
@@ -485,7 +348,7 @@ generator2Input.addEventListener('blur', ()=> rebuild());
 
 (async function main(){
   await initToneIfAvailable();
-  const offSel = on('tone/select', ({ id }) => updateKVById(id));
+  const offSel = on('tone/select', ({ id }) => {/* legacy no-op after refactor */});
   const offOn = on('tone/noteOn', ({ id }) => { activeIds.add(id); renderSelectionSummary(activeIds, coll); updateActiveRowHighlights(coll); });
   const offOff = on('tone/noteOff', ({ id }) => { activeIds.delete(id); renderSelectionSummary(activeIds, coll); updateActiveRowHighlights(coll); });
   attachAudio();
