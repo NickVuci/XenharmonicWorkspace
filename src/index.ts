@@ -24,14 +24,11 @@ const steps = document.querySelector<HTMLInputElement>("#steps")!;
 const refHz = document.querySelector<HTMLInputElement>("#refHz")!;
 const volumeSlider = document.querySelector<HTMLInputElement>("#volume")!;
 
-const kv = {
-  idx: document.querySelector("#kv-index")!,
-  pos: document.querySelector("#kv-pos")!,
-  cents: document.querySelector("#kv-cents")!,
-  ratio: document.querySelector("#kv-ratio")!,
-  freq: document.querySelector("#kv-freq")!,
-  combos: document.querySelector("#kv-combos")!,
-};
+// Legacy KV panel removed
+// Pitch Analysis panel elements
+const paSel = document.querySelector<HTMLElement>('#pa-selection');
+// Period summary removed (redundant with header shift indicator)
+const paTable = document.querySelector<HTMLTableElement>('#pa-table');
 const elPeriodShift = document.querySelector<HTMLElement>('#periodShiftIndicator')!;
 let lastParams: { periodInterval: Interval; generatorInterval: Interval; generator2Interval?: Interval } | null = null;
 
@@ -64,7 +61,7 @@ function panic(){
   sustainPedal = false;
   (window as any).sustainPedal = sustainPedal;
   panicAllNotes();
-  refreshKV();
+  renderSelectionSummary(activeIds, coll);
 }
 
 function periodMultiplier(){ if(!coll) return 1; return Math.pow(2, (octaveShift * coll.periodCents)/1200); }
@@ -123,10 +120,9 @@ window.addEventListener('keyup', e => {
         keyActiveIndex.delete(key);
       }
     }
-    // Release mouse-sustained notes (id set)
     const pedalMouse: Set<string> = (window as any).__pedalMouseIds;
     for (const id of [...pedalMouse]){ emit('tone/noteOff', { id }); pedalMouse.delete(id); }
-    refreshKV();
+    renderSelectionSummary(activeIds, coll);
     return; }
   const low = k.toLowerCase();
   if(!downKeys.has(low)) return; downKeys.delete(low);
@@ -223,51 +219,107 @@ function approxRatioFromCents(cents: number, maxDen=  64){
   }
   return { n: bestN, d: bestD, ratio: bestN+'/'+bestD };
 }
-function refreshKV(){
-  if(!coll){ kv.idx.textContent = kv.pos.textContent = kv.cents.textContent = kv.freq.textContent = kv.ratio.textContent = kv.combos.textContent = ''; return; }
-  if(activeIds.size === 0){
-    kv.idx.textContent = kv.pos.textContent = kv.cents.textContent = kv.freq.textContent = kv.ratio.textContent = kv.combos.textContent = ''; return;
+function updateKVById(_id: string){ /* legacy removed */ }
+
+// ---------- Pitch Analysis Panel (WIP) ----------
+function renderPitchTable(coll: ToneCollection){
+  if(!paTable) return;
+  const tbody = paTable.querySelector('tbody')!;
+  tbody.innerHTML='';
+  // Build rows (Pos sorted already). Include synthetic period as last row placeholder? No: period not part of coll.tones.
+  const multiGen = !!lastParams?.generator2Interval; // determine display format
+  let ordinal = 0;
+  for(const t of coll.tones){
+    const tr = document.createElement('tr');
+    const ratioStr = t.ratio ? `${t.ratio.n}/${t.ratio.d}` : ('~'+approxRatioFromCents(t.posCents).ratio);
+    let displayId = '';
+    const m = t.id.match(/^g(\d+)-(\d+)$/);
+    if(m){
+      const g = m[1]; const s = m[2];
+      displayId = multiGen ? `${g}-${s}` : s;
+    } else {
+      displayId = t.id; // fallback
+    }
+  tr.innerHTML = `<td style=\"padding:2px 4px;\">${ordinal}</td>` +
+           `<td>${displayId}</td>` +
+           `<td>${t.posCents.toFixed(1)}</td>` +
+      `<td style=\"text-align:center;\">${ratioStr}</td>` +
+      `<td data-hz=\"1\" data-basehz=\"${t.freqHz}\">${(t.freqHz * periodMultiplier()).toFixed(1)}</td>`;
+    tbody.appendChild(tr);
+    ordinal++;
   }
-  // Map ids to indices for display ordering
-  const idToIndex = new Map<string, number>();
-  coll.tones.forEach((t,i)=> idToIndex.set(t.id,i));
-  const listIds = [...activeIds];
-  const list = listIds.map(id=> idToIndex.get(id) ?? -1).filter(i=>i>=0).sort((a,b)=>a-b);
-  // Determine if generator was specified in cents -> mark ratios as approximate
-  const genParsed = lastParams?.generatorInterval;
-  const approxFlag = genParsed ? genParsed.kind === 'cents' : false;
-  const maybeApprox = (r:string)=> approxFlag ? ('~'+r) : r;
-  if(list.length === 1){
-    const t = coll.tones[list[0]]; if(!t) return;
-    kv.idx.textContent = String(t.index);
-    kv.pos.textContent = t.posCents.toFixed(3) + ' c';
-    kv.cents.textContent = t.cents.toFixed(3) + ' c';
-    kv.freq.textContent = t.freqHz.toFixed(3);
-    kv.ratio.textContent = maybeApprox(approxRatioFromCents(t.cents % coll.periodCents).ratio);
-    kv.combos.textContent = '';
+  // Append period as final row (ID P)
+  const periodRow = document.createElement('tr');
+  const periodRatioStr = lastParams?.periodInterval.kind==='ratio'
+    ? `${lastParams.periodInterval.ratio.n}/${lastParams.periodInterval.ratio.d}`
+    : ('~'+approxRatioFromCents(coll.periodCents).ratio);
+  // Find unison to derive base Hz (step index 0) else fallback first tone
+  const uni = coll.tones.find(t=> t.index===0) || coll.tones[0];
+  let periodBaseHz = uni ? uni.freqHz * Math.pow(2, coll.periodCents/1200) : 0;
+  periodRow.innerHTML = `<td style=\"padding:2px 4px;\">${ordinal}</td>` +
+                        `<td>P</td>` +
+                        `<td>${coll.periodCents.toFixed(1)}</td>` +
+                        `<td style=\"text-align:center;\">${periodRatioStr}</td>` +
+                        `<td data-hz=\"1\" data-basehz=\"${periodBaseHz}\">${(periodBaseHz * periodMultiplier()).toFixed(1)}</td>`;
+  tbody.appendChild(periodRow);
+}
+
+function updatePitchTableHz(coll: ToneCollection){
+  if(!paTable) return; if(!coll) return;
+  const tbody = paTable.querySelector('tbody'); if(!tbody) return;
+  // Map tone ids to hz cells by row order
+  const rows = Array.from(tbody.querySelectorAll('tr'));
+  const mult = periodMultiplier();
+  for(const row of rows){
+    const cell = row.querySelector('[data-hz]') as HTMLElement | null;
+    if(!cell) continue;
+    const base = Number(cell.getAttribute('data-basehz'));
+    if(!isFinite(base)) continue;
+  cell.textContent = (base * mult).toFixed(1);
+  }
+}
+
+function renderSelectionSummary(active: Set<string>, coll: ToneCollection | null){
+  if(!paSel) return;
+  if(!coll || active.size===0){ paSel.textContent='No selection'; return; }
+  const ids = [...active];
+  // Map to tone data
+  const idMap = new Map(coll.tones.map(t=>[t.id,t] as const));
+  const tones: (Tone & { _isPeriod?: boolean })[] = ids.map(id=> idMap.get(id) as Tone | undefined).filter(Boolean) as Tone[];
+  // Inject synthetic period tone if selected
+  if(ids.includes('period')){
+    const uni = coll.tones.find(t=> t.index===0) || coll.tones[0];
+    const baseHz = uni ? uni.freqHz : 0;
+    const periodHz = baseHz * Math.pow(2, coll.periodCents/1200);
+    // Create lightweight tone-like object
+    const periodTone: Tone & { _isPeriod?: boolean } = {
+      id: 'period', index: coll.tones.length, posCents: coll.periodCents, cents: coll.periodCents,
+      freqHz: periodHz,
+      ratio: lastParams?.periodInterval.kind==='ratio' ? lastParams.periodInterval.ratio : undefined,
+    } as any;
+    periodTone._isPeriod = true;
+    tones.push(periodTone);
+  }
+  if(tones.length===0){ paSel.textContent='No selection'; return; }
+  if(tones.length===1){
+    const t = tones[0];
+    const multiGen = !!lastParams?.generator2Interval;
+    let displayId = t.id;
+    if(t.id==='period') displayId = 'P';
+    else {
+      const m = t.id.match(/^g(\d+)-(\d+)$/);
+      if(m){ const g=m[1], s=m[2]; displayId = multiGen ? `${g}-${s}` : s; }
+    }
+    paSel.textContent = `Sel: ${displayId} @ ${t.posCents.toFixed(3)}c (${t.ratio? t.ratio.n+'/'+t.ratio.d : '~'+approxRatioFromCents(t.posCents).ratio})  Hz ${(t.freqHz*periodMultiplier()).toFixed(3)}`;
     return;
   }
-  // Multi selection: show indices and pairwise intervals
-  kv.idx.textContent = list.join(',');
-  kv.pos.textContent = list.map(i=>{ const t=coll!.tones[i]; return t ? t.posCents.toFixed(2) : ''; }).join(',');
-  kv.cents.textContent = '—';
-  kv.freq.textContent = '—';
-  kv.ratio.textContent = list.map(i=>{ const t=coll!.tones[i]; return t ? maybeApprox(approxRatioFromCents(t.posCents).ratio) : ''; }).join(',');
-  const toneLines: string[] = list.map(i=>{ const t=coll!.tones[i]; if(!t) return ''; const ar=maybeApprox(approxRatioFromCents(t.posCents).ratio); return `${t.index}: ${t.posCents.toFixed(2)}c (${ar})`; });
-  const pairs: string[] = [];
-  for(let i=0;i<list.length;i++){
-    for(let j=i+1;j<list.length;j++){
-      const a = coll.tones[list[i]]; const b = coll.tones[list[j]]; if(!a||!b) continue;
-      const diff = Math.abs(b.cents - a.cents);
-      const wrapped = diff > coll.periodCents/2 ? coll.periodCents - diff : diff;
-      const r = maybeApprox(approxRatioFromCents(wrapped).ratio);
-      pairs.push(`${a.index}-${b.index}: ${wrapped.toFixed(2)}c (${r})`);
-      if(pairs.length>12){ pairs.push('…'); i=list.length; break; }
-    }
-  }
-  kv.combos.textContent = toneLines.concat(pairs.length?['','Intervals:'].concat(pairs):[]).join('\n');
+  // Multi: show count + min/max + span
+  const positions = tones.map(t=> t.posCents).sort((a,b)=>a-b);
+  const span = positions[positions.length-1]-positions[0];
+  paSel.textContent = `${tones.length} tones; span ${span.toFixed(3)}c`;
 }
-function updateKVById(_id: string){ /* selection ignored when silent */ refreshKV(); }
+
+function updatePeriodBlock(_coll: ToneCollection | null){ /* removed */ }
 
 function updatePeriodUI(){ /* no-op: single input now */ }
 function updateGenUI(){ /* no-op: single input now */ }
@@ -351,6 +403,10 @@ function rebuild(){
   lastParams = { periodInterval: P.periodInterval, generatorInterval: P.generatorInterval, generator2Interval: P.generator2Interval };
   emit('scale/update', { coll, params: P });
   updatePeriodShiftUI();
+  // Pitch analysis updates
+  renderPitchTable(coll);
+  renderSelectionSummary(activeIds, coll);
+  updatePeriodBlock(coll);
 }
 
 // --- Second generator UI events ---
@@ -397,11 +453,28 @@ generator2Input.addEventListener('blur', ()=> rebuild());
 (async function main(){
   await initToneIfAvailable();
   const offSel = on('tone/select', ({ id }) => updateKVById(id));
-  const offOn = on('tone/noteOn', ({ id }) => { activeIds.add(id); refreshKV(); });
-  const offOff = on('tone/noteOff', ({ id }) => { activeIds.delete(id); refreshKV(); });
+  const offOn = on('tone/noteOn', ({ id }) => { activeIds.add(id); renderSelectionSummary(activeIds, coll); });
+  const offOff = on('tone/noteOff', ({ id }) => { activeIds.delete(id); renderSelectionSummary(activeIds, coll); });
   attachAudio();
   updatePeriodUI(); updateGenUI();
   mountOrUnmount();
   rebuild();
   updatePeriodShiftUI();
+  updatePeriodBlock(coll);
 })();
+
+// Period shift Hz live update hook: reuse existing keyboard arrow logic (periodMultiplier already changes)
+window.addEventListener('keyup', e=>{
+  if(e.key==='ArrowUp' || e.key==='ArrowDown'){
+    if(coll){
+      // Recompute Hz for each tone with new multiplier
+      // Instead of re-stacking, adjust by multiplier ratio
+      const mult = periodMultiplier();
+      if(coll){
+        for(const t of coll.tones){ /* freqHz recalculated originally on rebuild; here we only refresh table cells */ }
+        updatePitchTableHz(coll);
+        updatePeriodBlock(coll);
+      }
+    }
+  }
+});
