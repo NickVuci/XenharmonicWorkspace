@@ -7,8 +7,9 @@ export interface Params { periodCents: number; generator: Interval; steps: numbe
 export interface AppEventMap {
   'view/change': { mode: ViewMode };
   'scale/update': { coll: ToneCollection; params: Params };
-  'tone/select': { index: number }; // index into current coll.tones
-  'play/tone': { freqHz: number; dur?: number };
+  'tone/select': { index: number }; // single selection for info panel
+  'tone/noteOn': { index: number; freqHz: number }; // sustained poly note on
+  'tone/noteOff': { index: number }; // sustained poly note off
 }
 
 const target = new EventTarget();

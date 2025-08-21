@@ -1,4 +1,4 @@
-// Central audio shim that listens to bus 'play/tone'
+// Central audio shim handling sustained poly noteOn/noteOff
 import { on } from './bus';
 
 let audioCtx: AudioContext | null = null;
@@ -16,17 +16,30 @@ export async function initToneIfAvailable(){
   }catch{ toneReady=false; }
 }
 
+interface LiveVoice { osc: OscillatorNode; gain: GainNode; }
+const live: Map<number, LiveVoice> = new Map();
+
 export function attachAudio(){
-  const off = on('play/tone', ({ freqHz, dur=0.35 }) => {
-    if (toneReady && synth){ synth.triggerAttackRelease(freqHz, dur); return; }
+  const offs: Array<()=>void> = [];
+  // Sustained poly note on
+  offs.push(on('tone/noteOn', ({ index, freqHz }) => {
+    if (live.has(index)) return; // already sounding
+    if (toneReady && synth){ synth.triggerAttack(freqHz, undefined, 0.85); (synth as any)._polyTracking ??= new Set(); (synth as any)._polyTracking.add(index); return; }
     const ctx = getCtx();
     const o = ctx.createOscillator(); const g = ctx.createGain();
-    o.type = 'sine'; o.frequency.setValueAtTime(freqHz, ctx.currentTime);
-    const now = ctx.currentTime; const a=0.004, r=0.06, peak=0.18;
-    g.gain.cancelScheduledValues(now); g.gain.setValueAtTime(0, now);
-    g.gain.linearRampToValueAtTime(peak, now + a);
-    g.gain.linearRampToValueAtTime(0.0001, now + dur);
-    o.connect(g).connect(ctx.destination); o.start(now); o.stop(now + dur + r + 0.02);
-  });
-  return off; // caller may dispose
+    o.type='sine'; o.frequency.setValueAtTime(freqHz, ctx.currentTime);
+    const now=ctx.currentTime; const a=0.01; const peak=0.22;
+    g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(peak, now+a);
+    o.connect(g).connect(ctx.destination); o.start();
+    live.set(index,{ osc:o, gain:g });
+  }));
+  // Sustained poly note off
+  offs.push(on('tone/noteOff', ({ index }) => {
+    if (toneReady && synth){ (synth as any)._polyTracking?.delete(index); synth.triggerRelease(); }
+    const v = live.get(index); if(!v) return; live.delete(index);
+    const ctx = getCtx(); const now=ctx.currentTime; const r=0.18;
+    v.gain.gain.cancelScheduledValues(now); v.gain.gain.setTargetAtTime(0.0001, now, r/5);
+    v.osc.stop(now + r);
+  }));
+  return () => offs.forEach(o=>o());
 }

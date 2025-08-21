@@ -33,6 +33,26 @@ const kv = {
 let coll: ToneCollection | null = null;
 let unmountLine: (()=>void) | null = null;
 let unmountCircle: (()=>void) | null = null;
+// Track active (sounding) notes; no persistent selection when silent
+const activeIndices = new Set<number>();
+
+// --- Keyboard -> sustained scale notes (Q/A/Z rows) ---
+const _rows = ['qwertyuiop','asdfghjkl','zxcvbnm'];
+const keyToIndex: Record<string, number> = {}; _rows.join('').split('').forEach((k,i)=> keyToIndex[k]=i);
+const downKeys = new Set<string>();
+window.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if(!(k in keyToIndex)) return;
+  if(downKeys.has(k)) return; // ignore repeats
+  downKeys.add(k);
+  if(!coll) return; const idx = keyToIndex[k]; const tone = coll.tones[idx]; if(!tone) return;
+  emit('tone/select', { index: idx });
+  emit('tone/noteOn', { index: idx, freqHz: tone.freqHz });
+});
+window.addEventListener('keyup', e => {
+  const k = e.key.toLowerCase(); if(!downKeys.has(k)) return; downKeys.delete(k);
+  if(!(k in keyToIndex)) return; if(!coll) return; const idx = keyToIndex[k]; emit('tone/noteOff', { index: idx });
+});
 
 function getParams(){
   return {
@@ -66,7 +86,24 @@ function mountOrUnmount(){
   if (coll) emit('scale/update', { coll, params: getParams() });
 }
 
-function updateKVByIndex(index: number){ if(!coll) return; const t = coll.tones[index]; if(!t) return; kv.idx.textContent = String(t.index); kv.pos.textContent = t.posCents.toFixed(3) + ' c'; kv.cents.textContent = t.cents.toFixed(3) + ' c'; kv.freq.textContent = t.freqHz.toFixed(3); }
+function refreshKV(){
+  if(!coll){ kv.idx.textContent = kv.pos.textContent = kv.cents.textContent = kv.freq.textContent = ''; return; }
+  if(activeIndices.size === 0){
+    kv.idx.textContent = kv.pos.textContent = kv.cents.textContent = kv.freq.textContent = ''; return;
+  }
+  if(activeIndices.size === 1){
+    const index = [...activeIndices][0]; const t = coll.tones[index]; if(!t) return;
+    kv.idx.textContent = String(t.index);
+    kv.pos.textContent = t.posCents.toFixed(3) + ' c';
+    kv.cents.textContent = t.cents.toFixed(3) + ' c';
+    kv.freq.textContent = t.freqHz.toFixed(3);
+    return;
+  }
+  const list = [...activeIndices].sort((a,b)=>a-b);
+  kv.idx.textContent = list.join(',');
+  kv.pos.textContent = kv.cents.textContent = kv.freq.textContent = '—';
+}
+function updateKVByIndex(_index: number){ /* selection ignored when silent */ refreshKV(); }
 
 function updatePeriodUI(){ const k = periodKind.value; if(k==='octave'){ periodCents.value='1200'; } else if(k==='tritave'){ periodCents.value=(1200*Math.log2(3)).toFixed(3); } }
 function updateGenUI(){ const k = genKind.value; genN.disabled = genD.disabled = (k!=='ratio'); genCents.disabled = (k!=='cents') ? true : false; }
@@ -86,7 +123,9 @@ function rebuild(){
 
 (async function main(){
   await initToneIfAvailable();
-  const offPlayKV = on('tone/select', ({ index }) => updateKVByIndex(index));
+  const offSel = on('tone/select', ({ index }) => updateKVByIndex(index));
+  const offOn = on('tone/noteOn', ({ index }) => { activeIndices.add(index); refreshKV(); });
+  const offOff = on('tone/noteOff', ({ index }) => { activeIndices.delete(index); refreshKV(); });
   attachAudio();
   updatePeriodUI(); updateGenUI();
   mountOrUnmount();
