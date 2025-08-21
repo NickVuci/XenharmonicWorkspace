@@ -15,7 +15,6 @@ const canvasCirc = document.querySelector<HTMLCanvasElement>('#stage-circle')!;
 const periodInput = document.querySelector<HTMLInputElement>("#periodInput")!;
 const generatorInput = document.querySelector<HTMLInputElement>("#generatorInput")!;
 const generatorSlider = document.querySelector<HTMLInputElement>("#generatorSlider")!;
-const generatorSliderReadout = document.querySelector<HTMLElement>("#generatorSliderReadout")!;
 const steps = document.querySelector<HTMLInputElement>("#steps")!;
 const refHz = document.querySelector<HTMLInputElement>("#refHz")!;
 const volumeSlider = document.querySelector<HTMLInputElement>("#volume")!;
@@ -162,7 +161,7 @@ function getParams(){
   const genC = ((intervalToCents(genI) % P.periodCents) + P.periodCents) % P.periodCents;
   generatorSlider.max = P.periodCents.toString();
   generatorSlider.value = genC.toFixed(3);
-  generatorSliderReadout.textContent = genC.toFixed(3)+'c';
+  // slider readout removed; value reflected only in input box now
   return P;
 }
 
@@ -256,7 +255,6 @@ const SLIDER_REBUILD_INTERVAL_MS = 75; // throttle interval
 generatorSlider.addEventListener('input', ()=>{
   sliderActive = true;
   const val = Number(generatorSlider.value);
-  generatorSliderReadout.textContent = val.toFixed(3)+'c';
   // set generator input to cents form (uncommitted until pointerup for performance)
   generatorInput.value = val.toFixed(3)+'c';
   const now = performance.now();
