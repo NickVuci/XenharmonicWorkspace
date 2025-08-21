@@ -207,8 +207,20 @@ function mountOrUnmount(){
   if (coll) emit('scale/update', { coll, params: getParams() });
 }
 
-function approxRatioFromCents(cents: number, maxDen=  64){
-  const target = Math.pow(2, cents/1200);
+// --- Ratio Approximation Cache ---
+// Quantize cents to 0.1c resolution and normalize to pitch class (mod 1200) for cache key.
+const _approxRatioCache = new Map<string, { n:number; d:number; ratio:string }>();
+const _approxRatioStats = { calls:0, hits:0, misses:0 };
+function approxRatioFromCents(cents: number, maxDen = 64){
+  // Normalize to [0,1200) for pitch class equivalence
+  const norm = ((cents % 1200) + 1200) % 1200;
+  const quant = Math.round(norm * 10); // 0.1 cent bins
+  const key = maxDen + '|' + quant;
+  _approxRatioStats.calls++;
+  const hit = _approxRatioCache.get(key);
+  if(hit){ _approxRatioStats.hits++; return hit; }
+  _approxRatioStats.misses++;
+  const target = Math.pow(2, norm/1200);
   let bestN=1, bestD=1, bestErr=Infinity;
   for(let d=1; d<=maxDen; d++){
     const n = Math.round(target*d);
@@ -217,8 +229,13 @@ function approxRatioFromCents(cents: number, maxDen=  64){
     const err = Math.abs(Math.log(val/target));
     if(err < bestErr){ bestErr=err; bestN=n; bestD=d; }
   }
-  return { n: bestN, d: bestD, ratio: bestN+'/'+bestD };
+  const res = { n: bestN, d: bestD, ratio: bestN + '/' + bestD };
+  _approxRatioCache.set(key, res);
+  return res;
 }
+// Debug helper (optional)
+(window as any).flushApproxRatioCache = ()=> _approxRatioCache.clear();
+(window as any).approxRatioStats = ()=> ({ ..._approxRatioStats, hitRate: _approxRatioStats.calls? (_approxRatioStats.hits/_approxRatioStats.calls):0 });
 function updateKVById(_id: string){ /* legacy removed */ }
 
 // ---------- Pitch Analysis Panel (WIP) ----------
