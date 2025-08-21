@@ -27,6 +27,7 @@ const kv = {
   combos: document.querySelector("#kv-combos")!,
 };
 const elPeriodShift = document.querySelector<HTMLElement>('#periodShiftIndicator')!;
+let lastParams: { periodInterval: Interval; generatorInterval: Interval } | null = null;
 
 let coll: ToneCollection | null = null;
 let unmountLine: (()=>void) | null = null;
@@ -190,13 +191,17 @@ function refreshKV(){
     kv.idx.textContent = kv.pos.textContent = kv.cents.textContent = kv.freq.textContent = kv.ratio.textContent = kv.combos.textContent = ''; return;
   }
   const list = [...activeIndices].sort((a,b)=>a-b);
+  // Determine if generator was specified in cents -> mark ratios as approximate
+  const genParsed = lastParams?.generatorInterval;
+  const approxFlag = genParsed ? genParsed.kind === 'cents' : false;
+  const maybeApprox = (r:string)=> approxFlag ? ('~'+r) : r;
   if(list.length === 1){
     const t = coll.tones[list[0]]; if(!t) return;
     kv.idx.textContent = String(t.index);
     kv.pos.textContent = t.posCents.toFixed(3) + ' c';
     kv.cents.textContent = t.cents.toFixed(3) + ' c';
     kv.freq.textContent = t.freqHz.toFixed(3);
-    kv.ratio.textContent = approxRatioFromCents(t.cents % coll.periodCents).ratio;
+    kv.ratio.textContent = maybeApprox(approxRatioFromCents(t.cents % coll.periodCents).ratio);
     kv.combos.textContent = '';
     return;
   }
@@ -205,15 +210,15 @@ function refreshKV(){
   kv.pos.textContent = list.map(i=>{ const t=coll!.tones[i]; return t ? t.posCents.toFixed(2) : ''; }).join(',');
   kv.cents.textContent = '—';
   kv.freq.textContent = '—';
-  kv.ratio.textContent = list.map(i=>{ const t=coll!.tones[i]; return t ? approxRatioFromCents(t.posCents).ratio : ''; }).join(',');
-  const toneLines: string[] = list.map(i=>{ const t=coll!.tones[i]; if(!t) return ''; const ar=approxRatioFromCents(t.posCents).ratio; return `${t.index}: ${t.posCents.toFixed(2)}c (${ar})`; });
+  kv.ratio.textContent = list.map(i=>{ const t=coll!.tones[i]; return t ? maybeApprox(approxRatioFromCents(t.posCents).ratio) : ''; }).join(',');
+  const toneLines: string[] = list.map(i=>{ const t=coll!.tones[i]; if(!t) return ''; const ar=maybeApprox(approxRatioFromCents(t.posCents).ratio); return `${t.index}: ${t.posCents.toFixed(2)}c (${ar})`; });
   const pairs: string[] = [];
   for(let i=0;i<list.length;i++){
     for(let j=i+1;j<list.length;j++){
       const a = coll.tones[list[i]]; const b = coll.tones[list[j]]; if(!a||!b) continue;
       const diff = Math.abs(b.cents - a.cents);
       const wrapped = diff > coll.periodCents/2 ? coll.periodCents - diff : diff;
-      const r = approxRatioFromCents(wrapped).ratio;
+      const r = maybeApprox(approxRatioFromCents(wrapped).ratio);
       pairs.push(`${a.index}-${b.index}: ${wrapped.toFixed(2)}c (${r})`);
       if(pairs.length>12){ pairs.push('…'); i=list.length; break; }
     }
@@ -226,9 +231,14 @@ function updatePeriodUI(){ /* no-op: single input now */ }
 function updateGenUI(){ /* no-op: single input now */ }
 
 [chkLine, chkCircle].forEach(el => el.addEventListener('change', mountOrUnmount));
-[periodInput, generatorInput, steps, refHz].forEach(el => el.addEventListener('input', rebuild));
-periodInput.addEventListener('blur', rebuild);
-generatorInput.addEventListener('blur', rebuild);
+// Defer rebuild for period/generator until Enter or blur; live for steps/refHz
+[steps, refHz].forEach(el => el.addEventListener('input', rebuild));
+function commitPeriod(){ rebuild(); }
+function commitGenerator(){ rebuild(); }
+periodInput.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); commitPeriod(); (e.target as HTMLElement).blur(); } });
+generatorInput.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); commitGenerator(); (e.target as HTMLElement).blur(); } });
+periodInput.addEventListener('blur', ()=> commitPeriod());
+generatorInput.addEventListener('blur', ()=> commitGenerator());
 volumeSlider.addEventListener('input', async ()=>{ try { const v = Number(volumeSlider.value)||0; (window as any).__setMasterVolume?.(v); } catch{} });
 volumeSlider.addEventListener('change', async ()=>{ /* ensure ctx resumed after explicit user action */ try { const ctx = (window as any).AudioContextInstance; } catch{} });
 
@@ -236,6 +246,7 @@ function rebuild(){
   const P = getParams();
   const ref = { refHz: P.refHz, refNoteCents: 0 };
   coll = stackGenerator(P.periodInterval, P.generatorInterval, { steps: P.steps, includeUnison: P.includeUnison }, ref);
+  lastParams = { periodInterval: P.periodInterval, generatorInterval: P.generatorInterval };
   emit('scale/update', { coll, params: P });
   updatePeriodShiftUI();
 }
