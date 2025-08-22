@@ -25,10 +25,34 @@ export function renderPitchTable(deps: PitchAnalysisDeps){
   tbody.innerHTML='';
   const multiGen = !!lastParams?.generator2Interval;
   let ordinal = 0;
+  // Identify new root (posCents==0 after rotation) if present
+  const root = coll.tones.find(t=> Math.abs(t.posCents) < 1e-6) || coll.tones[0];
   for(const t of coll.tones){
     const tr = document.createElement('tr');
     tr.setAttribute('data-tone-id', t.id);
-    const ratioStr = t.ratio ? `${t.ratio.n}/${t.ratio.d}` : ('~'+approxRatioFromCents(t.posCents).ratio);
+    // If both root and this tone have exact ratios (after rotation we normalized), use them; else approximate relative cents.
+    let ratioStr: string;
+    if(t === root){
+      ratioStr = '1/1';
+    } else if(t.ratio && root.ratio){
+      // Ensure n>d form (greater than unison). If <=1, attempt to raise by period ratio from last params.
+      let n = t.ratio.n, d = t.ratio.d;
+      if(n * 1n <= d * 1n){
+        const lp = deps.getLastParams();
+        if(lp && lp.periodInterval.kind==='ratio'){
+          // multiply by period until >1 or once (avoid runaway)
+          n = n * lp.periodInterval.ratio.n;
+          d = d * lp.periodInterval.ratio.d;
+        } else {
+          // fallback: invert to keep n>d convention if still not >1
+          if(n < d){ const tn = n; n = d; d = tn; }
+        }
+      }
+      ratioStr = `${n}/${d}`;
+    } else {
+      const delta = ((t.posCents - root.posCents) % coll.periodCents + coll.periodCents) % coll.periodCents;
+      ratioStr = '~'+approxRatioFromCents(delta).ratio;
+    }
     let displayId = '';
     const m = t.id.match(/^g(\d+)-(\d+)$/);
     if(m){ const g=m[1]; const s=m[2]; displayId = multiGen ? `${g}-${s}` : s; }

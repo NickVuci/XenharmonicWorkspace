@@ -1,4 +1,4 @@
-import { toRatio, type Interval, type ToneCollection, stackGenerator, type Tone } from './core/tuning';
+import { toRatio, ratioDiv, ratioMul, ratioCompare, type Interval, type ToneCollection, stackGenerator, type Tone } from './core/tuning';
 import { approxRatioFromCents, flushApproxRatioCache, approxRatioStats, attachApproxRatioDebugToWindow } from './ratioApprox';
 import { renderPitchTable as paRenderTable, updatePitchTableHz as paUpdateHz, renderSelectionSummary as paRenderSelection, highlightActive } from './pitchAnalysis';
 import { emit, on } from './bus';
@@ -327,6 +327,36 @@ function rebuild(){
         t.freqHz = t.freqHz * scaleFactor;
       }
       coll.tones.sort((a,b)=> a.posCents - b.posCents);
+      // Recompute ratios so new root is 1/1 and others relative to it.
+      if(rootTone.ratio){
+        const rootR = rootTone.ratio;
+        for(const t of coll.tones){
+          if(t === rootTone){
+            t.ratio = { n: 1n, d: 1n };
+          } else if(t.ratio){
+            try {
+              let r = ratioDiv(t.ratio, rootR);
+              // Ensure ratio > 1 by multiplying by period ratio if available
+              const lp = lastParams || { periodInterval: P.periodInterval };
+              const periodR = (lp.periodInterval.kind === 'ratio') ? lp.periodInterval.ratio : undefined;
+              if(periodR){
+                const MAX_MULT = 2; // safety
+                let count = 0;
+                while(ratioCompare(r, { n:1n, d:1n }) <= 0 && count < MAX_MULT){
+                  r = ratioMul(r, periodR);
+                  count++;
+                }
+              }
+              t.ratio = r;
+            } catch{/* ignore */}
+          } else {
+            // leave undefined; approximate path will use posCents
+          }
+        }
+      } else {
+        // No exact ratio for root; clear all to force approximation relative to new root.
+        for(const t of coll.tones){ delete (t as any).ratio; }
+      }
       // Re-label ordinal indices inside generator 1 (optional; keep ids stable)
       // (We keep existing ids so keyboard mapping stays consistent.)
     }
