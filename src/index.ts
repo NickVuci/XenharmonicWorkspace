@@ -171,8 +171,8 @@ function getParams(){
       1200 * (Math.log(Number(periodI.ratio.n)) - Math.log(Number(periodI.ratio.d))) / Math.log(2)
     ) : periodI.cents,
     generator: genI,
-  steps: Math.max(1, Number(steps.value||1)),
-  steps2: hasSecond ? Math.max(1, Number(steps2.value||1)) : undefined,
+  steps: Math.max(0, Number(steps.value||0)), // max index (0 => only unison)
+  steps2: hasSecond ? Math.max(0, Number(steps2.value||0)) : undefined,
   includeUnison: true,
     refHz: Number(refHz.value||392),
   };
@@ -186,7 +186,7 @@ function getParams(){
   generatorSlider.value = genC.toFixed(3);
   if(gen2I){ const g2C = ((intervalToCents(gen2I) % P.periodCents)+P.periodCents)%P.periodCents; generator2Slider.max=P.periodCents.toString(); generator2Slider.value=g2C.toFixed(3); }
   // Clamp root index within steps
-  const maxRoot = Math.max(0, P.steps - 1);
+  const maxRoot = Math.max(0, P.steps); // can choose any generated index up to max
   generatorRoot.max = String(maxRoot);
   let rootVal = Number(generatorRoot.value);
   if(!isFinite(rootVal) || rootVal < 0) rootVal = 0;
@@ -294,7 +294,7 @@ function rebuild(){
   // Primary generator collection
   const coll1 = stackGenerator(P.periodInterval, P.generatorInterval, { steps: P.steps, includeUnison: P.includeUnison }, ref, 'g1');
   if(P.generator2Interval){
-    const coll2 = stackGenerator(P.periodInterval, P.generator2Interval, { steps: P.steps2 ?? P.steps, includeUnison: false }, ref, 'g2');
+  const coll2 = stackGenerator(P.periodInterval, P.generator2Interval, { steps: P.steps2 ?? P.steps, includeUnison: false }, ref, 'g2');
     // Merge tones (dedupe by posCents within ~0.5 cents)
     const merged: ToneCollection = { periodCents: coll1.periodCents, tones: [] };
     const pushUnique = (tones: ToneCollection['tones'])=>{
@@ -315,7 +315,7 @@ function rebuild(){
 [steps2].forEach(el => el.addEventListener('input', rebuild));
   // Apply root rotation for primary generator only (cyclic reindexing by root index)
   const rootIdx = Number(generatorRoot.value)||0;
-  if(coll && rootIdx > 0 && rootIdx < P.steps){
+  if(coll && rootIdx > 0 && rootIdx <= P.steps){
     const targetId = 'g1-'+rootIdx;
     const rootTone = coll.tones.find(t=> t.id === targetId);
     if(rootTone){

@@ -110,7 +110,14 @@ export function intervalToCents(i: Interval): number {
 
 // ---------- Generator stacking ----------
 export interface StackOptions {
-  steps: number;            // how many stacked points to generate (>=1)
+  /**
+   * steps now interpreted as (max generator index + 1) so that:
+   *  steps = 0 => generate only unison (if includeUnison !== false)
+   *  steps = 1 => indices 0..1   (two tones: unison + 1 step)
+   *  steps = N => indices 0..N   (N+1 tones when includeUnison true)
+   * Implementation keeps loop < opts.steps+1 when includeUnison and start=0.
+   */
+  steps: number;            // >=0 (0 means only unison when includeUnison true)
   includeUnison?: boolean;  // include 0 step (1/1) or not
 }
 
@@ -131,8 +138,10 @@ export function stackGenerator(
 
   const tones: Tone[] = [];
   const start = opts.includeUnison === false ? 1 : 0;
-
-  for (let k = start; k < opts.steps; k++) {
+  // With new semantics, if includeUnison true and steps==0, we still want k=0 only;
+  // so we iterate while k <= opts.steps when unison included, else k < opts.steps+1 covers same.
+  const endInclusive = opts.includeUnison === false ? opts.steps : opts.steps; // opts.steps is max index
+  for (let k = start; k <= endInclusive; k++) {
     const centsAbs = k * genCents;
     let posCents: number;
     let wrappedRatio: Ratio | undefined;

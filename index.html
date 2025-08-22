@@ -8,7 +8,7 @@
 </head>
 <body>
   <header>
-    <h1>Xenharmonic Applet – Line & Circle (MVP)</h1>
+  <!-- Title temporarily removed to focus on UI layout -->
     <div class="controls">
       <fieldset class="seg">
         <legend>Views</legend>
@@ -24,7 +24,7 @@
     <input id="generatorInput" type="text" value="3/2" title="Enter ratio (e.g. 5/4) or cents (e.g. 702c)" />
     <input id="generatorSlider" class="generator-slider" type="range" min="0" max="1200" step="0.001" value="701.955" title="Generator within period (moves sets generator in cents)" />
     <div class="gen-subrow">
-      <input id="steps" type="number" value="8" min="1" step="1" title="Number of stacked steps for generator" />
+  <input id="steps" type="number" value="8" min="0" step="1" title="Max generator step index (0 = unison only)" />
       <input id="generatorRoot" type="number" value="0" min="0" step="1" title="Up/Down position (root index)" />
     </div>
   </div>
@@ -34,7 +34,7 @@
         <input id="generator2Input" type="text" value="5/4" title="Second generator ratio or cents" />
         <input id="generator2Slider" class="generator-slider" type="range" min="0" max="1200" step="0.001" value="386.314" title="Second generator within period (cents)" />
   <label for="steps2" style="margin-top:4px;">Steps 2</label>
-  <input id="steps2" type="number" value="8" min="1" step="1" title="Number of stacked steps for second generator" />
+  <input id="steps2" type="number" value="8" min="0" step="1" title="Max step index for second generator (0 = none)" />
       </div>
       <div class="sep"></div>
   <!-- Steps input moved inside generator1-wrap along with root position -->
