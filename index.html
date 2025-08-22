@@ -33,8 +33,10 @@
         <label for="generator2Input">Generator 2</label>
         <input id="generator2Input" type="text" value="5/4" title="Second generator ratio or cents" />
         <input id="generator2Slider" class="generator-slider" type="range" min="0" max="1200" step="0.001" value="386.314" title="Second generator within period (cents)" />
-  <label for="steps2" style="margin-top:4px;">Steps 2</label>
-  <input id="steps2" type="number" value="8" min="0" step="1" title="Max step index for second generator (0 = none)" />
+        <div class="gen-subrow">
+          <input id="steps2" type="number" value="8" min="0" step="1" title="Max generator 2 step index (0 = unison only)" />
+          <input id="generator2Root" type="number" value="0" min="0" step="1" title="Root index for generator 2" />
+        </div>
       </div>
       <div class="sep"></div>
   <!-- Steps input moved inside generator1-wrap along with root position -->

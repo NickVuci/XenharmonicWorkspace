@@ -22,6 +22,7 @@ const generator2Wrap = document.querySelector<HTMLDivElement>("#gen2-wrap")!;
 const generator2Input = document.querySelector<HTMLInputElement>("#generator2Input")!;
 const generator2Slider = document.querySelector<HTMLInputElement>("#generator2Slider")!;
 const steps2 = document.querySelector<HTMLInputElement>("#steps2")!;
+const generator2Root = document.querySelector<HTMLInputElement>("#generator2Root")!;
 const steps = document.querySelector<HTMLInputElement>("#steps")!;
 const generatorRoot = document.querySelector<HTMLInputElement>("#generatorRoot")!;
 const refHz = document.querySelector<HTMLInputElement>("#refHz")!;
@@ -195,6 +196,15 @@ function getParams(){
   if(!isFinite(rootVal) || rootVal < 0) rootVal = 0;
   if(rootVal > maxRoot) rootVal = maxRoot;
   generatorRoot.value = String(rootVal);
+  // Second generator root clamp (parity; rotation not yet applied)
+  if(steps2){
+    const maxRoot2 = Math.max(0, P.steps2 ?? 0);
+    generator2Root.max = String(maxRoot2);
+    let root2Val = Number(generator2Root.value);
+    if(!isFinite(root2Val) || root2Val < 0) root2Val = 0;
+    if(root2Val > maxRoot2) root2Val = maxRoot2;
+    generator2Root.value = String(root2Val);
+  }
   // slider readout removed; value reflected only in input box now
   return P;
 }
@@ -242,7 +252,7 @@ function updateGenUI(){ /* no-op: single input now */ }
 
 [chkLine, chkCircle].forEach(el => el.addEventListener('change', mountOrUnmount));
 // Defer rebuild for period/generator until Enter or blur; live for steps/refHz
-[steps, refHz, generatorRoot].forEach(el => el.addEventListener('input', rebuild));
+[steps, refHz, generatorRoot, steps2, generator2Root].forEach(el => el.addEventListener('input', rebuild));
 function commitPeriod(){ rebuild(); }
 function commitGenerator(){ rebuild(); }
 // Slider interaction: updates generatorInput to cents and rebuilds when released / on Enter
@@ -306,8 +316,72 @@ function rebuild(){
   const ref = { refHz: P.refHz, refNoteCents: 0 };
   // Primary generator collection
   const coll1 = stackGenerator(P.periodInterval, P.generatorInterval, { steps: P.steps, includeUnison: P.includeUnison }, ref, 'g1');
+  // Rotate primary if requested
+  const rootIdx1 = Number(generatorRoot.value) || 0;
+  if(rootIdx1 > 0 && rootIdx1 <= P.steps){
+    const targetId = 'g1-'+rootIdx1;
+    const rootTone = coll1.tones.find(t=> t.id === targetId);
+    if(rootTone){
+      const shiftC = rootTone.posCents;
+      const scaleFactor = P.refHz / rootTone.freqHz;
+      for(const t of coll1.tones){
+        t.posCents = ((t.posCents - shiftC) % coll1.periodCents + coll1.periodCents) % coll1.periodCents;
+        t.cents = t.cents - shiftC;
+        t.freqHz *= scaleFactor;
+      }
+      coll1.tones.sort((a,b)=>a.posCents-b.posCents);
+      // Recompute ratios relative to new root
+      if(rootTone.ratio){
+        const rootR = rootTone.ratio;
+        for(const t of coll1.tones){
+          if(t===rootTone) t.ratio = { n:1n, d:1n }; else if(t.ratio){
+            try {
+              let r = ratioDiv(t.ratio, rootR);
+              if(P.periodInterval.kind==='ratio'){
+                const periodR = P.periodInterval.ratio;
+                let count=0; while(ratioCompare(r,{n:1n,d:1n})<=0 && count<2){ r = ratioMul(r, periodR); count++; }
+              }
+              t.ratio = r;
+            } catch{}
+          } else delete (t as any).ratio;
+        }
+      } else { for(const t of coll1.tones) delete (t as any).ratio; }
+    }
+  }
   if(P.generator2Interval){
   const coll2 = stackGenerator(P.periodInterval, P.generator2Interval, { steps: P.steps2 ?? P.steps, includeUnison: false }, ref, 'g2');
+    // Rotate secondary if requested
+    const rootIdx2 = Number((document.querySelector('#generator2Root') as HTMLInputElement)?.value || '0') || 0;
+    const steps2Max = P.steps2 ?? P.steps;
+    if(rootIdx2 > 0 && rootIdx2 <= steps2Max){
+      const targetId2 = 'g2-'+rootIdx2;
+      const rootTone2 = coll2.tones.find(t=> t.id === targetId2);
+      if(rootTone2){
+        const shiftC2 = rootTone2.posCents;
+        const scaleFactor2 = P.refHz / rootTone2.freqHz;
+        for(const t of coll2.tones){
+          t.posCents = ((t.posCents - shiftC2) % coll2.periodCents + coll2.periodCents) % coll2.periodCents;
+          t.cents = t.cents - shiftC2;
+          t.freqHz *= scaleFactor2;
+        }
+        coll2.tones.sort((a,b)=>a.posCents-b.posCents);
+        if(rootTone2.ratio){
+          const rootR2 = rootTone2.ratio;
+          for(const t of coll2.tones){
+            if(t===rootTone2) t.ratio = { n:1n, d:1n }; else if(t.ratio){
+              try {
+                let r2 = ratioDiv(t.ratio, rootR2);
+                if(P.periodInterval.kind==='ratio'){
+                  const periodR = P.periodInterval.ratio;
+                  let count=0; while(ratioCompare(r2,{n:1n,d:1n})<=0 && count<2){ r2 = ratioMul(r2, periodR); count++; }
+                }
+                t.ratio = r2;
+              } catch{}
+            } else delete (t as any).ratio;
+          }
+        } else { for(const t of coll2.tones) delete (t as any).ratio; }
+      }
+    }
     // Merge tones (dedupe by posCents within ~0.5 cents)
     const merged: ToneCollection = { periodCents: coll1.periodCents, tones: [] };
     const pushUnique = (tones: ToneCollection['tones'])=>{
@@ -326,54 +400,6 @@ function rebuild(){
   }
 // steps2 live update triggers rebuild
 [steps2].forEach(el => el.addEventListener('input', rebuild));
-  // Apply root rotation for primary generator only (cyclic reindexing by root index)
-  const rootIdx = Number(generatorRoot.value)||0;
-  if(coll && rootIdx > 0 && rootIdx <= P.steps){
-    const targetId = 'g1-'+rootIdx;
-    const rootTone = coll.tones.find(t=> t.id === targetId);
-    if(rootTone){
-      const shiftC = rootTone.posCents;
-      const scaleFactor = P.refHz / rootTone.freqHz; // re-anchor new root to reference Hz
-      for(const t of coll.tones){
-        t.posCents = ((t.posCents - shiftC) % coll.periodCents + coll.periodCents) % coll.periodCents;
-        t.cents = t.cents - shiftC;
-        t.freqHz = t.freqHz * scaleFactor;
-      }
-      coll.tones.sort((a,b)=> a.posCents - b.posCents);
-      // Recompute ratios so new root is 1/1 and others relative to it.
-      if(rootTone.ratio){
-        const rootR = rootTone.ratio;
-        for(const t of coll.tones){
-          if(t === rootTone){
-            t.ratio = { n: 1n, d: 1n };
-          } else if(t.ratio){
-            try {
-              let r = ratioDiv(t.ratio, rootR);
-              // Ensure ratio > 1 by multiplying by period ratio if available
-              const lp = lastParams || { periodInterval: P.periodInterval };
-              const periodR = (lp.periodInterval.kind === 'ratio') ? lp.periodInterval.ratio : undefined;
-              if(periodR){
-                const MAX_MULT = 2; // safety
-                let count = 0;
-                while(ratioCompare(r, { n:1n, d:1n }) <= 0 && count < MAX_MULT){
-                  r = ratioMul(r, periodR);
-                  count++;
-                }
-              }
-              t.ratio = r;
-            } catch{/* ignore */}
-          } else {
-            // leave undefined; approximate path will use posCents
-          }
-        }
-      } else {
-        // No exact ratio for root; clear all to force approximation relative to new root.
-        for(const t of coll.tones){ delete (t as any).ratio; }
-      }
-      // Re-label ordinal indices inside generator 1 (optional; keep ids stable)
-      // (We keep existing ids so keyboard mapping stays consistent.)
-    }
-  }
   lastParams = { periodInterval: P.periodInterval, generatorInterval: P.generatorInterval, generator2Interval: P.generator2Interval };
   emit('scale/update', { coll, params: P });
   updatePeriodShiftUI();

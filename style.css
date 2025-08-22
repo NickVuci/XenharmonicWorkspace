@@ -59,8 +59,12 @@ canvas { width: 100%; height: 100%; border-radius: 12px; display: block; }
 @media (max-width: 960px){ .wrap { grid-template-columns: 1fr; } }
 
 /* Remove number input spinners for steps & root */
-#steps, #generatorRoot { appearance: textfield; -moz-appearance: textfield; }
+#steps, #generatorRoot, #steps2, #generator2Root { appearance: textfield; -moz-appearance: textfield; }
 #steps::-webkit-inner-spin-button,
 #steps::-webkit-outer-spin-button,
 #generatorRoot::-webkit-inner-spin-button,
-#generatorRoot::-webkit-outer-spin-button { -webkit-appearance: none; margin:0; }
+#generatorRoot::-webkit-outer-spin-button,
+#steps2::-webkit-inner-spin-button,
+#steps2::-webkit-outer-spin-button,
+#generator2Root::-webkit-inner-spin-button,
+#generator2Root::-webkit-outer-spin-button { -webkit-appearance: none; margin:0; }
