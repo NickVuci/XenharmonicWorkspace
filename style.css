@@ -5,7 +5,7 @@ html, body { height: 100%; }
 body { margin: 0; font: 14px/1.4 system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
   color: var(--ink); background: radial-gradient(90vw 90vh at 60% -10%, #142040, var(--bg));
   display: grid; grid-template-rows: auto 1fr; gap: 12px; }
-header { padding: 10px 16px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+header { padding: 10px 16px; display: grid; grid-template-columns: 1fr auto; align-items: stretch; gap: 16px; }
 header h1 { font-size: 16px; font-weight: 600; margin: 0 8px 0 0; color: var(--ink); }
 .controls { display: grid; gap: 6px; grid-auto-flow: column; align-items: center;
   background: color-mix(in oklab, var(--panel) 92%, black 8%);
@@ -56,7 +56,27 @@ canvas { width: 100%; height: 100%; border-radius: 12px; display: block; }
 .shift-indicator { display:flex; flex-direction:column; align-items:flex-start; gap:2px; font-size:11px; line-height:1.1; }
 .shift-indicator span { color: var(--muted); font-weight:500; }
 .shift-indicator strong { font-size:12px; font-weight:600; color: var(--accent2); background:#14264a; padding:4px 8px; border:1px solid #264678; border-radius:8px; min-width:84px; text-align:center; }
-@media (max-width: 960px){ .wrap { grid-template-columns: 1fr; } }
+/* Right top side panel */
+.side-panel { display:flex; flex-direction:column; justify-content:space-between; background:color-mix(in oklab, var(--panel) 92%, black 8%);
+  border:1px solid #243257; border-radius:12px; padding:10px 12px; width:170px; }
+.side-panel .panel-section{ display:flex; flex-direction:column; gap:6px; }
+/* Match input styling from .controls */
+.side-panel label { color: var(--muted); font-size:12px; }
+.side-panel input { background:#0f162b; border:1px solid #243257; color:var(--ink); padding:6px 8px; border-radius:8px; }
+.side-panel input[type=range]{ padding:0; background:transparent; width:100%; }
+.side-panel input[type=number]{ width:100%; }
+.side-panel .small-label{ font-size:12px; color:var(--muted); font-weight:500; }
+.side-panel .panel-volume input[type=range]{ margin-top:2px; }
+.side-panel .panel-refhz input{ text-align:center; }
+.side-panel .panel-shift{ margin-top:auto; }
+/* Match side panel height to main controls block */
+header { grid-auto-rows: 1fr; }
+@media (max-width: 960px){
+  header { grid-template-columns: 1fr; }
+  .side-panel { flex-direction:row; width:auto; align-items:flex-end; gap:16px; }
+  .side-panel .panel-section { flex:1 1 0; }
+  .side-panel .panel-shift { margin-top:0; }
+}
 
 /* Remove number input spinners for steps & root */
 #steps, #generatorRoot, #steps2, #generator2Root { appearance: textfield; -moz-appearance: textfield; }
