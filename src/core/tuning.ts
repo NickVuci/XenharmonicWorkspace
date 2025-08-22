@@ -146,10 +146,18 @@ export function stackGenerator(
     let posCents: number;
     let wrappedRatio: Ratio | undefined;
     if (USE_RATIO && k <= EXP_LIMIT){
-      // derive generator^k
+      // derive generator^k exactly
       const pow = k === 0 ? toRatio(1n,1n) : ratioPow(genRatio!, k);
-      wrappedRatio = wrapRatioUnderPeriod(pow, periodRatio);
-      posCents = ratioCentsCached(wrappedRatio);
+      if (periodRatio){
+        // Period is also a ratio: can wrap exactly and expose reduced ratio
+        wrappedRatio = wrapRatioUnderPeriod(pow, periodRatio);
+        posCents = ratioCentsCached(wrappedRatio);
+      } else {
+        // Period expressed only in cents: can't reduce pow under an exact period ratio.
+        // Compute cents then wrap numerically so position stays within [0, periodCents).
+        // Do NOT expose the (unwrapped) pow ratio because its cents would not match posCents.
+        posCents = wrap(ratioCentsCached(pow), periodCents); // FIX: previously left unwrapped -> spiral glitch
+      }
     } else {
       posCents = wrap(centsAbs, periodCents);
     }
