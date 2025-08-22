@@ -76,6 +76,26 @@ export function attachAudio(){
     v.osc.stop(now + r);
     if((window as any)._audioDebug) console.log('[noteOff]', id);
   }));
+  // Real-time retune for sustained tones
+  offs.push(on('tone/updateFreq', ({ id, freqHz }) => {
+    try {
+      if (toneReady && synth){
+        // For Tone.js synth fallback to release+retrigger (simple approach) or detune if poly management present
+        if ((synth as any)._polyTracking?.has(id)){
+          // Retrigger with new frequency using minor attack for smoothness
+          synth.triggerAttack(freqHz, undefined, 0.85);
+          return;
+        }
+      }
+      const v = live.get(id); if(!v) return;
+      const ctx = getCtx();
+      const now = ctx.currentTime;
+      // Smooth glide over 30 ms
+      v.osc.frequency.cancelScheduledValues(now);
+      v.osc.frequency.setTargetAtTime(freqHz, now, 0.03);
+      if((window as any)._audioDebug) console.log('[retune]', id, freqHz.toFixed(3));
+    } catch{}
+  }));
   return () => offs.forEach(o=>o());
 }
 

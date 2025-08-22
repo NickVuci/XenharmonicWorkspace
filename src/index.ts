@@ -407,6 +407,23 @@ function rebuild(){
   renderPitchTable(coll);
   renderSelectionSummary(activeIds, coll);
   updatePeriodBlock(coll);
+  // Live retune any sustained active tones (keyboard or mouse held + sustain)
+  if(coll){
+    const mult = periodMultiplier();
+    for(const id of activeIds){
+      // Find tone (skip synthetic period handled separately)
+      if(id === 'period'){
+        const uni = coll.tones.find(t=> t.index===0);
+        if(uni){
+          const pf = uni.freqHz * Math.pow(2, coll.periodCents/1200) * mult;
+          emit('tone/updateFreq', { id: 'period', freqHz: pf });
+        }
+        continue;
+      }
+      const t = coll.tones.find(t=> t.id===id);
+      if(t){ emit('tone/updateFreq', { id, freqHz: t.freqHz * mult }); }
+    }
+  }
 }
 
 // --- Second generator UI events ---
@@ -482,6 +499,16 @@ window.addEventListener('keyup', e=>{
         for(const t of coll.tones){ /* freqHz recalculated originally on rebuild; here we only refresh table cells */ }
         updatePitchTableHz(coll);
         updatePeriodBlock(coll);
+        // Retune active held notes for new period shift
+        for(const id of activeIds){
+          if(id==='period'){
+            const uni = coll.tones.find(tt=> tt.index===0);
+            if(uni){ const pf = uni.freqHz * Math.pow(2, coll.periodCents/1200) * mult; emit('tone/updateFreq', { id: 'period', freqHz: pf }); }
+            continue;
+          }
+          const tone = coll.tones.find(tt=> tt.id===id);
+          if(tone) emit('tone/updateFreq', { id, freqHz: tone.freqHz * mult });
+        }
       }
     }
   }

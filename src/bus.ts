@@ -11,6 +11,8 @@ export interface AppEventMap {
   'tone/select': { id: string };
   'tone/noteOn': { id: string; freqHz: number };
   'tone/noteOff': { id: string };
+  // Real-time retuning of an already sounding tone (glides to new freq)
+  'tone/updateFreq': { id: string; freqHz: number };
 }
 
 const target = new EventTarget();
