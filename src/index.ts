@@ -271,6 +271,13 @@ generatorSlider.addEventListener('input', ()=>{
     commitGenerator();
   }
 });
+// First click just focuses slider without jumping thumb position
+generatorSlider.addEventListener('pointerdown', (e)=>{
+  if(document.activeElement !== generatorSlider){
+    e.preventDefault();
+    generatorSlider.focus();
+  }
+});
 generatorSlider.addEventListener('change', ()=>{ sliderActive=false; commitGenerator(); });
 generatorSlider.addEventListener('pointerup', ()=>{ if(sliderActive){ sliderActive=false; commitGenerator(); } });
 generatorSlider.addEventListener('keydown', e=>{
@@ -305,7 +312,30 @@ generatorSlider.addEventListener('keydown', e=>{
   }
 });
 periodInput.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); commitPeriod(); (e.target as HTMLElement).blur(); } });
-generatorInput.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); commitGenerator(); (e.target as HTMLElement).blur(); } });
+generatorInput.addEventListener('keydown', e=>{
+  if(e.key==='Enter'){
+    e.preventDefault();
+    commitGenerator();
+    (e.target as HTMLElement).blur();
+    return;
+  }
+  if(e.key==='ArrowUp' || e.key==='ArrowDown'){
+    e.preventDefault();
+    // Parse current interval; convert to cents, adjust ±0.001, update display, rebuild
+    const curI = parseInterval(generatorInput.value, { kind:'ratio', ratio: toRatio(3n,2n) });
+    let cents: number;
+    if(curI.kind==='ratio'){
+      cents = 1200 * (Math.log(Number(curI.ratio.n)) - Math.log(Number(curI.ratio.d))) / Math.log(2);
+    } else cents = curI.cents;
+    const delta = (e.key==='ArrowUp') ? 0.001 : -0.001;
+    cents += delta;
+    // Clamp to >= 0, leave upper bound to period later during rebuild normalization
+    if(cents < 0) cents = 0;
+    generatorInput.value = cents.toFixed(3) + 'c';
+    // Lightweight immediate rebuild
+    commitGenerator();
+  }
+});
 periodInput.addEventListener('blur', ()=> commitPeriod());
 generatorInput.addEventListener('blur', ()=> commitGenerator());
 volumeSlider.addEventListener('input', async ()=>{ try { const v = Number(volumeSlider.value)||0; (window as any).__setMasterVolume?.(v); } catch{} });
@@ -441,6 +471,12 @@ addSecondGenBtn.addEventListener('click', ()=>{
 generator2Slider.addEventListener('input', ()=>{
   const val = Number(generator2Slider.value);
   generator2Input.value = val.toFixed(3)+'c';
+});
+generator2Slider.addEventListener('pointerdown', (e)=>{
+  if(document.activeElement !== generator2Slider){
+    e.preventDefault();
+    generator2Slider.focus();
+  }
 });
 generator2Slider.addEventListener('change', ()=> rebuild());
 generator2Slider.addEventListener('pointerup', ()=> rebuild());
