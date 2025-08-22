@@ -99,8 +99,11 @@ function noteOffFromKey(k: string){
 
 window.addEventListener('keydown', e => {
   const k = e.key;
-  // If generator slider focused, disable period shift (ArrowUp/Down reserved for fine slider moves)
-  if (document.activeElement === generatorSlider && (k === 'ArrowUp' || k === 'ArrowDown')) return;
+  // If a generator-related control focused, disable period shift (ArrowUp/Down repurposed)
+  const genWrap = document.getElementById('generator1-wrap');
+  const genFocus = ([generatorSlider, generatorInput, generator2Slider, generator2Input, steps, generatorRoot, steps2].includes(document.activeElement as any)) ||
+    (genWrap && genWrap.contains(document.activeElement));
+  if (genFocus && (k === 'ArrowUp' || k === 'ArrowDown')) return;
   // Panic (` or ~ key - typically ` key code is '`')
   if (k === '`'){ panic(); return; }
   if (k === 'Shift'){ sustainPedal = true; (window as any).sustainPedal = sustainPedal; return; }
@@ -276,7 +279,17 @@ generatorSlider.addEventListener('keydown', e=>{
     if(delta!==0){
       const cur = Number(generatorSlider.value);
       const next = Math.min(Math.max(cur + delta, 0), maxPeriod);
-      generatorSlider.value = next.toFixed(3);
+      // Snap last two decimals to 00 when using keyboard arrows
+      const snapped = Math.round(next * 1000) / 1000; // keep 0.001 grid first
+      const s = snapped.toFixed(3);
+      // zero out last two decimals
+      const parts = s.split('.');
+      if(parts.length===2){
+        const first = parts[1][0] || '0';
+        generatorSlider.value = parts[0]+'.'+first+'00';
+      } else {
+        generatorSlider.value = s;
+      }
       generatorSlider.dispatchEvent(new Event('input'));
     }
   }
@@ -403,7 +416,15 @@ generator2Slider.addEventListener('keydown', e=>{
     if(delta!==0){
       const cur = Number(generator2Slider.value);
       const next = Math.min(Math.max(cur + delta, 0), maxPeriod);
-      generator2Slider.value = next.toFixed(3);
+      const snapped = Math.round(next * 1000) / 1000;
+      const s = snapped.toFixed(3);
+      const parts = s.split('.');
+      if(parts.length===2){
+        const first = parts[1][0] || '0';
+        generator2Slider.value = parts[0]+'.'+first+'00';
+      } else {
+        generator2Slider.value = s;
+      }
       generator2Slider.dispatchEvent(new Event('input'));
     }
   }
