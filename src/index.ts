@@ -23,6 +23,7 @@ const generator2Input = document.querySelector<HTMLInputElement>("#generator2Inp
 const generator2Slider = document.querySelector<HTMLInputElement>("#generator2Slider")!;
 const steps2 = document.querySelector<HTMLInputElement>("#steps2")!;
 const steps = document.querySelector<HTMLInputElement>("#steps")!;
+const generatorRoot = document.querySelector<HTMLInputElement>("#generatorRoot")!;
 const refHz = document.querySelector<HTMLInputElement>("#refHz")!;
 const volumeSlider = document.querySelector<HTMLInputElement>("#volume")!;
 
@@ -184,6 +185,13 @@ function getParams(){
   generatorSlider.max = P.periodCents.toString();
   generatorSlider.value = genC.toFixed(3);
   if(gen2I){ const g2C = ((intervalToCents(gen2I) % P.periodCents)+P.periodCents)%P.periodCents; generator2Slider.max=P.periodCents.toString(); generator2Slider.value=g2C.toFixed(3); }
+  // Clamp root index within steps
+  const maxRoot = Math.max(0, P.steps - 1);
+  generatorRoot.max = String(maxRoot);
+  let rootVal = Number(generatorRoot.value);
+  if(!isFinite(rootVal) || rootVal < 0) rootVal = 0;
+  if(rootVal > maxRoot) rootVal = maxRoot;
+  generatorRoot.value = String(rootVal);
   // slider readout removed; value reflected only in input box now
   return P;
 }
@@ -231,7 +239,7 @@ function updateGenUI(){ /* no-op: single input now */ }
 
 [chkLine, chkCircle].forEach(el => el.addEventListener('change', mountOrUnmount));
 // Defer rebuild for period/generator until Enter or blur; live for steps/refHz
-[steps, refHz].forEach(el => el.addEventListener('input', rebuild));
+[steps, refHz, generatorRoot].forEach(el => el.addEventListener('input', rebuild));
 function commitPeriod(){ rebuild(); }
 function commitGenerator(){ rebuild(); }
 // Slider interaction: updates generatorInput to cents and rebuilds when released / on Enter
@@ -305,6 +313,24 @@ function rebuild(){
   }
 // steps2 live update triggers rebuild
 [steps2].forEach(el => el.addEventListener('input', rebuild));
+  // Apply root rotation for primary generator only (cyclic reindexing by root index)
+  const rootIdx = Number(generatorRoot.value)||0;
+  if(coll && rootIdx > 0 && rootIdx < P.steps){
+    const targetId = 'g1-'+rootIdx;
+    const rootTone = coll.tones.find(t=> t.id === targetId);
+    if(rootTone){
+      const shiftC = rootTone.posCents;
+      const scaleFactor = P.refHz / rootTone.freqHz; // re-anchor new root to reference Hz
+      for(const t of coll.tones){
+        t.posCents = ((t.posCents - shiftC) % coll.periodCents + coll.periodCents) % coll.periodCents;
+        t.cents = t.cents - shiftC;
+        t.freqHz = t.freqHz * scaleFactor;
+      }
+      coll.tones.sort((a,b)=> a.posCents - b.posCents);
+      // Re-label ordinal indices inside generator 1 (optional; keep ids stable)
+      // (We keep existing ids so keyboard mapping stays consistent.)
+    }
+  }
   lastParams = { periodInterval: P.periodInterval, generatorInterval: P.generatorInterval, generator2Interval: P.generator2Interval };
   emit('scale/update', { coll, params: P });
   updatePeriodShiftUI();
