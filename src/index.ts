@@ -240,6 +240,8 @@ generator2Input.addEventListener('blur', ()=> rebuild());
     emit: (type,payload)=> emit(type as any, payload)
   });
   views.applyVisibility();
+  // Dispose views (unmount renderers & listeners) on page unload
+  window.addEventListener('beforeunload', () => { try { views?.destroy(); } catch{} });
   rebuild();
   // Setup period shift controller first
   periodShift = createPeriodShift({
