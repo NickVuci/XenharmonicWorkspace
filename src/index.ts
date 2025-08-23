@@ -1,13 +1,14 @@
-import { toRatio, ratioDiv, ratioMul, ratioCompare, type Interval, type ToneCollection, stackGenerator, type Tone } from './core/tuning';
+import { toRatio, type Interval, type ToneCollection } from './core/tuning';
 import { parseInterval, intervalToDisplay, intervalToCents } from './domain/intervals';
 import { buildScale } from './domain/scaleBuilder';
 import { createKeyboard, type KeyboardController } from './app/keyboard';
 import { createPeriodShift, type PeriodShiftController } from './app/periodShift';
 import { initGeneratorSliders } from './app/sliders';
-import { approxRatioFromCents, flushApproxRatioCache, approxRatioStats, attachApproxRatioDebugToWindow } from './ratioApprox';
+// ratioApprox helpers removed (unused)
 import { renderPitchTable as paRenderTable, updatePitchTableHz as paUpdateHz, renderSelectionSummary as paRenderSelection, highlightActive } from './pitchAnalysis';
 import { emit, on } from './bus';
-import { initToneIfAvailable, attachAudio, panicAllNotes } from './audio';
+import { initToneIfAvailable, attachAudio } from './audio';
+import { getRootTone, computePeriodFreq } from './domain/tones';
 import { createViews, type ViewsController } from './app/views';
 
 // ---- DOM refs ----
@@ -64,7 +65,8 @@ function getParams(){
     periodCents: periodI.kind==='ratio' ? ( // convert for display convenience
       1200 * (Math.log(Number(periodI.ratio.n)) - Math.log(Number(periodI.ratio.d))) / Math.log(2)
     ) : periodI.cents,
-    generator: genI,
+  // Keep generator for legacy Params shape expected by event bus
+  generator: genI,
   steps: Math.max(0, Number(steps.value||0)), // max index (0 => only unison)
   steps2: hasSecond ? Math.max(0, Number(steps2.value||0)) : undefined,
   includeUnison: true,
@@ -87,7 +89,7 @@ function getParams(){
   if(rootVal > maxRoot) rootVal = maxRoot;
   generatorRoot.value = String(rootVal);
   // Second generator root clamp (parity; rotation not yet applied)
-  if(steps2){
+  if(hasSecond){
     const maxRoot2 = Math.max(0, P.steps2 ?? 0);
     generator2Root.max = String(maxRoot2);
     let root2Val = Number(generator2Root.value);
@@ -116,14 +118,13 @@ function updatePitchTableHz(coll: ToneCollection){ if(!paTable) return; paUpdate
 function renderSelectionSummary(active: Set<string>, _coll: ToneCollection | null){ if(!paSel) return; paRenderSelection(paDepsBase(), active); }
 function updateActiveRowHighlights(_coll: ToneCollection | null){ if(!paTable) return; highlightActive(paDepsBase(), activeIds); }
 
-function updatePeriodBlock(_coll: ToneCollection | null){ /* removed */ }
-
-function updatePeriodUI(){ /* no-op: single input now */ }
-function updateGenUI(){ /* no-op: single input now */ }
+// removed legacy no-op UI update functions
 
 // view checkbox events handled inside createViews
 // Defer rebuild for period/generator until Enter or blur; live for steps/refHz
-[steps, refHz, generatorRoot, steps2, generator2Root].forEach(el => el.addEventListener('input', rebuild));
+[steps, refHz, generatorRoot, generator2Root].forEach(el => el.addEventListener('input', rebuild));
+// steps2 (secondary steps) listener only when visible
+steps2.addEventListener('input', ()=>{ if(generator2Wrap.style.display !== 'none') rebuild(); });
 function commitPeriod(){ rebuild(); }
 function commitGenerator(){ rebuild(); }
 // Initialize generator sliders (primary + optional second)
@@ -147,11 +148,8 @@ generatorInput.addEventListener('keydown', e=>{
   if(e.key==='ArrowUp' || e.key==='ArrowDown'){
     e.preventDefault();
     // Parse current interval; convert to cents, adjust ±0.001, update display, rebuild
-    const curI = parseInterval(generatorInput.value, { kind:'ratio', ratio: toRatio(3n,2n) });
-    let cents: number;
-    if(curI.kind==='ratio'){
-      cents = 1200 * (Math.log(Number(curI.ratio.n)) - Math.log(Number(curI.ratio.d))) / Math.log(2);
-    } else cents = curI.cents;
+  const curI = parseInterval(generatorInput.value, { kind:'ratio', ratio: toRatio(3n,2n) });
+  let cents: number = intervalToCents(curI);
     const delta = (e.key==='ArrowUp') ? 0.001 : -0.001;
     cents += delta;
     // Clamp to >= 0, leave upper bound to period later during rebuild normalization
@@ -182,21 +180,18 @@ function rebuild(){
   coll = newColl;
   lastParams = lp;
   emit('scale/update', { coll, params: P });
-  // steps2 live update triggers rebuild (ensure listener attached once)
-  if(!(rebuild as any)._steps2Bound){ [steps2].forEach(el => el.addEventListener('input', rebuild)); (rebuild as any)._steps2Bound = true; }
   updatePeriodShiftUI();
   // Pitch analysis updates
   renderPitchTable(coll);
   renderSelectionSummary(activeIds, coll);
-  updatePeriodBlock(coll);
   // Live retune any sustained active tones (keyboard or mouse held + sustain)
   if(coll){
     const mult = periodMultiplier();
     for(const id of activeIds){
       // Find tone (skip synthetic period handled separately)
       if(id === 'period'){
-  const rootTone = coll.tones.find(t=> Math.abs(t.posCents) < 1e-6) || coll.tones.find(t=> t.index===0) || coll.tones[0];
-  if(rootTone){ const pf = rootTone.freqHz * Math.pow(2, coll.periodCents/1200) * mult; emit('tone/updateFreq', { id: 'period', freqHz: pf }); }
+  const rootTone = getRootTone(coll);
+  if(rootTone){ const pf = computePeriodFreq(rootTone, coll, mult); emit('tone/updateFreq', { id: 'period', freqHz: pf }); }
         continue;
       }
       const t = coll.tones.find(t=> t.id===id);
@@ -226,7 +221,7 @@ generator2Input.addEventListener('blur', ()=> rebuild());
   const offOn = on('tone/noteOn', ({ id }) => { activeIds.add(id); renderSelectionSummary(activeIds, coll); updateActiveRowHighlights(coll); });
   const offOff = on('tone/noteOff', ({ id }) => { activeIds.delete(id); renderSelectionSummary(activeIds, coll); updateActiveRowHighlights(coll); });
   attachAudio();
-  updatePeriodUI(); updateGenUI();
+  // removed no-op updatePeriodUI / updateGenUI calls
   // Initialize views controller (mounts selected views)
   views = createViews({
     chkLine,
@@ -251,8 +246,8 @@ generator2Input.addEventListener('blur', ()=> rebuild());
       if(!coll) return;
       for(const id of activeIds){
         if(id==='period'){
-          const rootTone = coll.tones.find(t=> Math.abs(t.posCents) < 1e-6) || coll.tones.find(t=> t.index===0) || coll.tones[0];
-          if(rootTone){ const pf = rootTone.freqHz * Math.pow(2, coll.periodCents/1200) * mult; emit('tone/updateFreq', { id:'period', freqHz: pf }); }
+          const rootTone = getRootTone(coll);
+          if(rootTone){ const pf = computePeriodFreq(rootTone, coll, mult); emit('tone/updateFreq', { id:'period', freqHz: pf }); }
           continue;
         }
         const t = coll.tones.find(t=> t.id===id); if(t) emit('tone/updateFreq', { id, freqHz: t.freqHz * mult });
@@ -270,5 +265,4 @@ generator2Input.addEventListener('blur', ()=> rebuild());
     onDecrementShift: ()=> { periodShift?.decrement(); },
   });
   updatePeriodShiftUI();
-  updatePeriodBlock(coll);
 })();
