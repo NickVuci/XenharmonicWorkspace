@@ -40,7 +40,9 @@ export function mountLine(canvas: HTMLCanvasElement){
   // Determine if multi-generator (more than one unique prefix)
   const prefixes = new Set(coll.tones.map(t=> t.id.split('-')[0]));
   const multiGen = prefixes.size > 1;
-  let unisonTone: Tone | undefined = coll.tones.find(t=> t.index===0);
+  // Identify unison (posCents ~0 after rotation). Use first such tone; others at 0c keep palette.
+  let unisonTone: Tone | undefined = coll.tones.find(t=> Math.abs(t.posCents) < 1e-6) || coll.tones.find(t=> t.index===0);
+  let unisonAssigned = false;
   // Group tones by (rounded) position to detect overlaps (e.g., multiple rotated roots at 0c)
   const groupMap = new Map<string, Tone[]>();
   const toneKey = (t:Tone)=> (Math.round(t.posCents*1000)).toString(); // 0.001 cent resolution
@@ -79,10 +81,19 @@ export function mountLine(canvas: HTMLCanvasElement){
     ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2);
   const palette = genColors[(genNum-1) % genColors.length];
   // Halo (consistent color, no vertical gradient influence)
-  ctx.beginPath(); ctx.arc(x,y,r*2.2,0,Math.PI*2); ctx.fillStyle=palette.halo; ctx.fill();
-  // Core solid fill
-  ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle=palette.base; ctx.strokeStyle=palette.stroke; ctx.fill(); ctx.lineWidth=1.5; ctx.stroke();
-  ctx.fillStyle = palette.label; ctx.textAlign='center'; ctx.textBaseline='bottom'; ctx.font='12px system-ui, sans-serif';
+  const isRoot = !unisonAssigned && unisonTone && tone.id===unisonTone.id && Math.abs(tone.posCents) < 1e-6;
+  if(isRoot){ unisonAssigned = true; }
+  if(isRoot){
+    // White unison styling
+    ctx.beginPath(); ctx.arc(x,y,r*2.4,0,Math.PI*2); ctx.fillStyle='rgba(255,255,255,0.15)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle='#ffffff'; ctx.strokeStyle='#ffffff'; ctx.lineWidth=1.5; ctx.fill(); ctx.stroke();
+    ctx.fillStyle='#ffffff';
+  } else {
+    ctx.beginPath(); ctx.arc(x,y,r*2.2,0,Math.PI*2); ctx.fillStyle=palette.halo; ctx.fill();
+    ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle=palette.base; ctx.strokeStyle=palette.stroke; ctx.fill(); ctx.lineWidth=1.5; ctx.stroke();
+    ctx.fillStyle = palette.label;
+  }
+  ctx.textAlign='center'; ctx.textBaseline='bottom'; ctx.font='12px system-ui, sans-serif';
     let labelY = y - 10; // baseline for unison or first
     const gi: any = groupIndex.get(tone.id);
     if(gi && gi.size>1){
@@ -98,9 +109,10 @@ export function mountLine(canvas: HTMLCanvasElement){
       const periodX = paddingX + innerW; // = w - paddingX
       const periodFreq = unisonTone.freqHz * Math.pow(2, coll.periodCents/1200);
       const periodTone: Tone = { id: 'period', index: unisonTone.index + 1, posCents: coll.periodCents, cents: coll.periodCents, freqHz: periodFreq, label: 'P' };
-      ctx.beginPath(); ctx.arc(periodX, y, r*2.2, 0, Math.PI*2); ctx.fillStyle='rgba(180,150,255,0.08)'; ctx.fill();
-      ctx.beginPath(); ctx.arc(periodX, y, r+1, 0, Math.PI*2); const gradP=ctx.createLinearGradient(0,0,0,h); gradP.addColorStop(0,'#c89bff'); gradP.addColorStop(1,'#9bd6ff'); ctx.fillStyle=gradP; ctx.strokeStyle='#4b2c7a'; ctx.lineWidth=1.5; ctx.fill(); ctx.stroke();
-      ctx.fillStyle='#e9dcff'; ctx.textAlign='center'; ctx.textBaseline='bottom'; ctx.font='12px system-ui, sans-serif'; ctx.fillText('P', periodX, y-10);
+  // White period styling (match unison size)
+  ctx.beginPath(); ctx.arc(periodX, y, r*2.4, 0, Math.PI*2); ctx.fillStyle='rgba(255,255,255,0.15)'; ctx.fill();
+  ctx.beginPath(); ctx.arc(periodX, y, r, 0, Math.PI*2); ctx.fillStyle='#ffffff'; ctx.strokeStyle='#ffffff'; ctx.lineWidth=1.5; ctx.fill(); ctx.stroke();
+      ctx.fillStyle='#ffffff'; ctx.textAlign='center'; ctx.textBaseline='bottom'; ctx.font='12px system-ui, sans-serif'; ctx.fillText('P', periodX, y-10);
       periodDot = { x: periodX, y, r: r+3, tone: periodTone };
       dotGeom.push(periodDot);
     }

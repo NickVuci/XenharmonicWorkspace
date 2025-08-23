@@ -69,7 +69,8 @@ export function mountCircle(canvas: HTMLCanvasElement){
     ];
   const prefixes = new Set(coll.tones.map(t=> t.id.split('-')[0]));
   const multiGen = prefixes.size > 1;
-  let unisonTone: Tone | undefined = coll.tones.find(t=> t.index===0);
+  let unisonTone: Tone | undefined = coll.tones.find(t=> Math.abs(t.posCents) < 1e-6) || coll.tones.find(t=> t.index===0);
+  let unisonAssigned = false;
   let periodDot: { x:number; y:number; r:number; tone: Tone } | null = null;
   // Helper: map normalized p in [0,1) to spiral coordinates (matching drawn curve)
   const spiralCoord = (p:number)=>{
@@ -107,8 +108,15 @@ export function mountCircle(canvas: HTMLCanvasElement){
     const isUnison = stepRaw === 0;
     const label = isUnison ? '0' : (multiGen ? `${genNum}-${stepRaw}` : String(stepRaw));
     const palette = genColors[(genNum-1) % genColors.length];
-    ctx.beginPath(); ctx.arc(x,y,r*2.2,0,Math.PI*2); ctx.fillStyle=palette.halo; ctx.fill();
-    ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle=palette.base; ctx.strokeStyle=palette.stroke; ctx.fill(); ctx.lineWidth=1.5; ctx.stroke();
+    const isRoot = !unisonAssigned && unisonTone && tone.id===unisonTone.id && Math.abs(tone.posCents) < 1e-6;
+    if(isRoot){ unisonAssigned = true; }
+    if(isRoot){
+      ctx.beginPath(); ctx.arc(x,y,r*2.4,0,Math.PI*2); ctx.fillStyle='rgba(255,255,255,0.15)'; ctx.fill();
+      ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle='#ffffff'; ctx.strokeStyle='#ffffff'; ctx.lineWidth=1.5; ctx.fill(); ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.arc(x,y,r*2.2,0,Math.PI*2); ctx.fillStyle=palette.halo; ctx.fill();
+      ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle=palette.base; ctx.strokeStyle=palette.stroke; ctx.fill(); ctx.lineWidth=1.5; ctx.stroke();
+    }
     const gi = groupIndex.get(tone.id);
     const labelRadBase = rad - 16; // baseline (0 label) distance inward from dot
     let labelRad = labelRadBase;
@@ -132,9 +140,9 @@ export function mountCircle(canvas: HTMLCanvasElement){
       const periodFreq = unisonTone.freqHz * Math.pow(2, coll.periodCents/1200);
       const periodTone: Tone = { id: 'period', index: unisonTone.index + 1, posCents: coll.periodCents, cents: coll.periodCents, freqHz: periodFreq, label: 'P' };
       // Visual styling: slightly larger with distinct hue
-      ctx.beginPath(); ctx.arc(px, py, r*2.6, 0, Math.PI*2); ctx.fillStyle='rgba(180,150,255,0.08)'; ctx.fill();
-      ctx.beginPath(); ctx.arc(px, py, r+1, 0, Math.PI*2); const gradP = ctx.createLinearGradient(0,0,0,h); gradP.addColorStop(0,'#c89bff'); gradP.addColorStop(1,'#9bd6ff'); ctx.fillStyle=gradP; ctx.strokeStyle='#4b2c7a'; ctx.lineWidth=1.6; ctx.fill(); ctx.stroke();
-      ctx.fillStyle='#e9dcff'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='12px system-ui, sans-serif'; ctx.fillText('P', px, py);
+  ctx.beginPath(); ctx.arc(px, py, r*2.4, 0, Math.PI*2); ctx.fillStyle='rgba(255,255,255,0.15)'; ctx.fill();
+  ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI*2); ctx.fillStyle='#ffffff'; ctx.strokeStyle='#ffffff'; ctx.lineWidth=1.6; ctx.fill(); ctx.stroke();
+  ctx.fillStyle='#ffffff'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='12px system-ui, sans-serif'; ctx.fillText('P', px, py);
       periodDot = { x: px, y: py, r: r+3, tone: periodTone };
       dotGeom.push(periodDot);
     }
