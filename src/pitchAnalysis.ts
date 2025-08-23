@@ -71,8 +71,8 @@ export function renderPitchTable(deps: PitchAnalysisDeps){
   const periodRatioStr = lastParams?.periodInterval.kind==='ratio'
     ? `${lastParams.periodInterval.ratio.n}/${lastParams.periodInterval.ratio.d}`
     : ('~'+approxRatioFromCents(coll.periodCents).ratio);
-  const uni = coll.tones.find(t=> t.index===0) || coll.tones[0];
-  const periodBaseHz = uni ? uni.freqHz * Math.pow(2, coll.periodCents/1200) : 0;
+  const rootTone = coll.tones.find(t=> Math.abs(t.posCents) < 1e-6) || coll.tones.find(t=> t.index===0) || coll.tones[0];
+  const periodBaseHz = rootTone ? rootTone.freqHz * Math.pow(2, coll.periodCents/1200) : 0;
   periodRow.innerHTML = `<td style="padding:2px 4px;">${ordinal}</td>`+
                         `<td>P</td>`+
                         `<td>${coll.periodCents.toFixed(1)}</td>`+
@@ -91,9 +91,9 @@ export function renderPitchTable(deps: PitchAnalysisDeps){
         deps.emit('tone/noteOff', { id });
       } else {
         if(id==='period'){
-          const uni = collNow.tones.find(t=> t.index===0) || collNow.tones[0];
-          if(!uni) return;
-          const freq = uni.freqHz * Math.pow(2, collNow.periodCents/1200) * deps.getPeriodMultiplier();
+          const rootTone2 = collNow.tones.find(t=> Math.abs(t.posCents) < 1e-6) || collNow.tones.find(t=> t.index===0) || collNow.tones[0];
+          if(!rootTone2) return;
+          const freq = rootTone2.freqHz * Math.pow(2, collNow.periodCents/1200) * deps.getPeriodMultiplier();
           deps.emit('tone/select', { id });
           deps.emit('tone/noteOn', { id, freqHz: freq });
         } else {
@@ -133,9 +133,9 @@ export function renderSelectionSummary(
   const tones: Tone[] = [];
   for(const id of ids){
     if(id==='period'){
-      const uni = coll.tones.find(t=> t.index===0) || coll.tones[0];
-      const baseHz = uni ? uni.freqHz : 0;
-      const periodHz = baseHz * Math.pow(2, coll.periodCents/1200);
+  const rootTone3 = coll.tones.find(t=> Math.abs(t.posCents) < 1e-6) || coll.tones.find(t=> t.index===0) || coll.tones[0];
+  const baseHz = rootTone3 ? rootTone3.freqHz : 0;
+  const periodHz = baseHz * Math.pow(2, coll.periodCents/1200);
       const lp = deps.getLastParams();
       const periodTone: Tone & { ratio?: { n: bigint; d: bigint } } = {
         id:'period', index: coll.tones.length, posCents: coll.periodCents, cents: coll.periodCents, freqHz: periodHz,
