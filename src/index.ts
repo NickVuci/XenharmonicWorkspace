@@ -103,8 +103,19 @@ function getParams(){
   generatorSlider.max = P.periodCents.toString();
   generatorSlider.value = genC.toFixed(3);
   if(gen2I){ const g2C = ((intervalToCents(gen2I) % P.periodCents)+P.periodCents)%P.periodCents; generator2Slider.max=P.periodCents.toString(); generator2Slider.value=g2C.toFixed(3); }
-  // Sync any dynamic generator sliders to new period (placeholder; real interval parsing later)
-  for(const dg of dynamicGenerators){ dg.slider.max = P.periodCents.toString(); }
+  // Sync dynamic generator sliders to new period and current input interval (mod period)
+  for(const dg of dynamicGenerators){
+    dg.slider.max = P.periodCents.toString();
+    const raw = dg.input.value.trim();
+    if(raw){
+      try {
+        // Parse relative to primary generator interval (mirrors earlier dynamic parsing)
+        const iv = parseInterval(raw, genI);
+        const c = ((intervalToCents(iv) % P.periodCents) + P.periodCents) % P.periodCents;
+        dg.slider.value = c.toFixed(3);
+      } catch { /* ignore parse errors; leave slider as-is */ }
+    }
+  }
   // Clamp root index within steps
   const maxRoot = Math.max(0, P.steps); // can choose any generated index up to max
   generatorRoot.max = String(maxRoot);
@@ -269,6 +280,17 @@ addSecondGenBtn.addEventListener('click', ()=>{
   const dg: DynamicGen = { index: idx, wrap, input, slider, steps: stepsInp, root: rootInp };
   dynamicGenerators.push(dg);
   attachDynamicListeners(dg);
+  // Pre-sync slider to its interval before initial rebuild to avoid flicker
+  try {
+    const genI = parseInterval(generatorInput.value, { kind:'ratio', ratio: toRatio(3n,2n) });
+    const periodI = parseInterval(periodInput.value, { kind:'ratio', ratio: toRatio(2n,1n) });
+    const periodCents = periodI.kind==='ratio' ? (1200 * (Math.log(Number(periodI.ratio.n)) - Math.log(Number(periodI.ratio.d))) / Math.log(2)) : periodI.cents;
+    if(dg.input.value.trim()){
+      const iv = parseInterval(dg.input.value.trim(), genI);
+      const c = ((intervalToCents(iv) % periodCents) + periodCents) % periodCents;
+      dg.slider.value = c.toFixed(3);
+    }
+  } catch { /* ignore sync errors */ }
   refreshSliderBindings();
   rebuild();
   // Disable button if we've reached the cap now
