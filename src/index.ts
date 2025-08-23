@@ -156,7 +156,7 @@ steps2.addEventListener('input', ()=>{ if(generator2Wrap.style.display !== 'none
 function attachDynamicListeners(dg: DynamicGen){
   // Steps and root still trigger rebuild; input+slider events handled globally by sliders module
   dg.steps.addEventListener('input', rebuild);
-  dg.root.addEventListener('input', rebuild);
+  dg.root.addEventListener('input', rebuild); // rotation for this generator
 }
 function commitPeriod(){ rebuild(); }
 function commitGenerator(){ rebuild(); }
@@ -188,7 +188,11 @@ function rebuild(){
     { interval: P.generatorInterval, steps: P.steps, rootIndex: Number(generatorRoot.value)||0, includeUnison: true, idPrefix:'g1' },
   ];
   if(P.generator2Interval){ gens.push({ interval: P.generator2Interval, steps: P.steps2 ?? P.steps, rootIndex: Number(generator2Root.value)||0, includeUnison: false, idPrefix:'g2' }); }
-  P.dynamicIntervals.forEach((iv: Interval, i: number)=>{ gens.push({ interval: iv, steps: P.dynamicSteps[i] ?? P.steps, rootIndex: 0, includeUnison: false, idPrefix: 'g'+(i+3) }); });
+  P.dynamicIntervals.forEach((iv: Interval, i: number)=>{
+    const dg = dynamicGenerators[i];
+    const rootIdx = dg ? (Number(dg.root.value)||0) : 0;
+    gens.push({ interval: iv, steps: P.dynamicSteps[i] ?? P.steps, rootIndex: rootIdx, includeUnison: false, idPrefix: 'g'+(i+3) });
+  });
   const r = buildMultiScale({ periodInterval: P.periodInterval, generators: gens, refHz: P.refHz });
   newColl = r.coll; lp = r.lastParams;
   coll = newColl;

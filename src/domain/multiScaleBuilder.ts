@@ -86,10 +86,24 @@ function normalizeRatios(coll: ToneCollection, rootTone: Tone, periodInterval: I
 function mergeCollections(a: ToneCollection, b: ToneCollection, tol: number): ToneCollection {
   const merged: ToneCollection = { periodCents: a.periodCents, tones: [] };
   const pushUnique = (tones: ToneCollection['tones'])=>{
-    for(const t of tones){ if(!merged.tones.some(x=> Math.abs(x.posCents - t.posCents) < tol)) merged.tones.push(t); }
+    for(const t of tones){
+      // Preserve overlapping tones from different generator prefixes so rotations don't drop notes.
+      const tPrefix = t.id.split('-')[0];
+      const dup = merged.tones.find(x=> Math.abs(x.posCents - t.posCents) < tol);
+      if(!dup){
+        merged.tones.push(t);
+      } else {
+        const dupPrefix = dup.id.split('-')[0];
+        if(dupPrefix !== tPrefix){
+          // Keep both by pushing a shallow copy to avoid mutating original arrays.
+          merged.tones.push(t);
+        }
+      }
+    }
   };
   pushUnique(a.tones);
   pushUnique(b.tones.map(t=> ({ ...t })));
-  merged.tones.sort((x,y)=> x.posCents - y.posCents);
+  // Sort; duplicates (same posCents) from different generators will appear adjacent.
+  merged.tones.sort((x,y)=> x.posCents - y.posCents || x.id.localeCompare(y.id));
   return merged;
 }

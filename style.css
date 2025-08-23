@@ -109,3 +109,7 @@ header { grid-auto-rows: 1fr; }
 #steps2::-webkit-outer-spin-button,
 #generator2Root::-webkit-inner-spin-button,
 #generator2Root::-webkit-outer-spin-button { -webkit-appearance: none; margin:0; }
+/* Hide spinners for any dynamically added generator step/root inputs */
+.controls .gen-subrow input[type=number] { appearance: textfield; -moz-appearance: textfield; }
+.controls .gen-subrow input[type=number]::-webkit-inner-spin-button,
+.controls .gen-subrow input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin:0; }
