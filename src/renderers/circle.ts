@@ -78,6 +78,27 @@ export function mountCircle(canvas: HTMLCanvasElement){
       // segment 2 (left spiral): p in (0.5,1]
       const t2 = (p - 0.5) / 0.5; const a = angleStart + (angleEnd - angleStart)*t2; const rad = R + PERIOD_OFFSET * smoothstep(t2); return { a, rad, x: cx + Math.cos(a)*rad, y: cy + Math.sin(a)*rad };
   };
+  // Build overlap groups (rounded 0.001c) to manage label stacking radial inward.
+  const groupMap = new Map<string, Tone[]>();
+  const keyFor = (t:Tone)=> (Math.round(t.posCents*1000)).toString();
+  for(const t of coll.tones){ const k=keyFor(t); let arr=groupMap.get(k); if(!arr){ arr=[]; groupMap.set(k,arr);} arr.push(t); }
+  // Prepare lookup for group indices and baseline (tone with step index 0 if present).
+  interface GI { idx:number; size:number; base:number }
+  const groupIndex = new Map<string, GI>();
+  for(const arr of groupMap.values()){
+    if(arr.length>1){
+      arr.sort((a:Tone,b:Tone)=>{ // sort by generator then step index
+        const [ag,as] = a.id.split('-'); const [bg,bs] = b.id.split('-');
+        if(ag!==bg) return ag.localeCompare(bg);
+        return parseInt(as,10)-parseInt(bs,10);
+      });
+    }
+    let baseIdx = 0;
+    for(let i=0;i<arr.length;i++){
+      const parts = arr[i].id.split('-'); if(parts.length===2){ const s=parseInt(parts[1],10); if(s===0){ baseIdx=i; break; } }
+    }
+    arr.forEach((t,i)=> groupIndex.set(t.id,{ idx:i, size:arr.length, base:baseIdx }));
+  }
   for (const tone of coll.tones){
     const p = tone.posCents / coll.periodCents; const { a, rad, x, y } = spiralCoord(p);
     let genLabel = 'g1'; let stepRaw = tone.index;
@@ -85,12 +106,20 @@ export function mountCircle(canvas: HTMLCanvasElement){
     const genNumMatch = genLabel.match(/^g(\d+)$/); const genNum = genNumMatch? parseInt(genNumMatch[1],10):1;
     const isUnison = stepRaw === 0;
     const label = isUnison ? '0' : (multiGen ? `${genNum}-${stepRaw}` : String(stepRaw));
-    const isPrimary = isUnison || genNum===1;
-  const palette = genColors[(genNum-1) % genColors.length];
-  ctx.beginPath(); ctx.arc(x,y,r*2.2,0,Math.PI*2); ctx.fillStyle=palette.halo; ctx.fill();
-  ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle=palette.base; ctx.strokeStyle=palette.stroke; ctx.fill(); ctx.lineWidth=1.5; ctx.stroke();
-  const labelRad = rad - 16; const lx=cx+Math.cos(a)*labelRad, ly=cy+Math.sin(a)*labelRad;
-  ctx.fillStyle=palette.label; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='12px system-ui, sans-serif';
+    const palette = genColors[(genNum-1) % genColors.length];
+    ctx.beginPath(); ctx.arc(x,y,r*2.2,0,Math.PI*2); ctx.fillStyle=palette.halo; ctx.fill();
+    ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle=palette.base; ctx.strokeStyle=palette.stroke; ctx.fill(); ctx.lineWidth=1.5; ctx.stroke();
+    const gi = groupIndex.get(tone.id);
+    const labelRadBase = rad - 16; // baseline (0 label) distance inward from dot
+    let labelRad = labelRadBase;
+    if(gi && gi.size>1){
+      const spacing = 12; // radial px per stacked label
+      const delta = gi.idx - gi.base; // baseline stays fixed; others go further inward
+      labelRad = labelRadBase - delta * spacing;
+      if(labelRad < 10) labelRad = 10; // clamp to avoid crossing center
+    }
+    const lx=cx+Math.cos(a)*labelRad, ly=cy+Math.sin(a)*labelRad;
+    ctx.fillStyle=palette.label; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='12px system-ui, sans-serif';
     ctx.fillText(label, lx, ly);
     dotGeom.push({ x, y, r:r+2, tone });
   }

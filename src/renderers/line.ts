@@ -41,6 +41,28 @@ export function mountLine(canvas: HTMLCanvasElement){
   const prefixes = new Set(coll.tones.map(t=> t.id.split('-')[0]));
   const multiGen = prefixes.size > 1;
   let unisonTone: Tone | undefined = coll.tones.find(t=> t.index===0);
+  // Group tones by (rounded) position to detect overlaps (e.g., multiple rotated roots at 0c)
+  const groupMap = new Map<string, Tone[]>();
+  const toneKey = (t:Tone)=> (Math.round(t.posCents*1000)).toString(); // 0.001 cent resolution
+  for(const t of coll.tones){ const k = toneKey(t); let arr = groupMap.get(k); if(!arr){ arr=[]; groupMap.set(k,arr); } arr.push(t); }
+  // Build quick index lookup for group position
+  const groupIndex = new Map<string, { idx:number; size:number }>();
+  for(const arr of groupMap.values()){
+    if(arr.length>1){
+      arr.sort((a,b)=>{
+        const [ag,as] = a.id.split('-'); const [bg,bs] = b.id.split('-');
+        if(ag!==bg) return ag.localeCompare(bg);
+        return parseInt(as,10)-parseInt(bs,10);
+      });
+    }
+    // Determine baseline index: tone with step index 0 if present, else first
+    let baselineIdx = 0;
+    for(let i=0;i<arr.length;i++){
+      const parts = arr[i].id.split('-');
+      if(parts.length===2){ const s=parseInt(parts[1],10); if(s===0){ baselineIdx = i; break; } }
+    }
+    arr.forEach((t,i)=> groupIndex.set(t.id, { idx:i, size: arr.length, base: baselineIdx } as any));
+  }
   for (const tone of coll.tones){
     const x = paddingX + (tone.posCents / coll.periodCents) * innerW;
     // Parse id pattern gN-stepIndex
@@ -61,7 +83,14 @@ export function mountLine(canvas: HTMLCanvasElement){
   // Core solid fill
   ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle=palette.base; ctx.strokeStyle=palette.stroke; ctx.fill(); ctx.lineWidth=1.5; ctx.stroke();
   ctx.fillStyle = palette.label; ctx.textAlign='center'; ctx.textBaseline='bottom'; ctx.font='12px system-ui, sans-serif';
-    ctx.fillText(label, x, y-10);
+    let labelY = y - 10; // baseline for unison or first
+    const gi: any = groupIndex.get(tone.id);
+    if(gi && gi.size>1){
+      const spacing = 12;
+      const delta = gi.idx - gi.base; // baseline tone stays at y-10, others move downward
+      labelY = (y - 10) + delta * spacing;
+    }
+    ctx.fillText(label, x, labelY);
     dotGeom.push({ x, y, r:r+2, tone });
   }
     // Synthetic period point aligned with right side (mirrors unison placement on left)
