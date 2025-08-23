@@ -1,4 +1,6 @@
 import { toRatio, ratioDiv, ratioMul, ratioCompare, type Interval, type ToneCollection, stackGenerator, type Tone } from './core/tuning';
+import { parseInterval, intervalToDisplay, intervalToCents } from './domain/intervals';
+import { buildScale } from './domain/scaleBuilder';
 import { approxRatioFromCents, flushApproxRatioCache, approxRatioStats, attachApproxRatioDebugToWindow } from './ratioApprox';
 import { renderPitchTable as paRenderTable, updatePitchTableHz as paUpdateHz, renderSelectionSummary as paRenderSelection, highlightActive } from './pitchAnalysis';
 import { emit, on } from './bus';
@@ -135,31 +137,6 @@ window.addEventListener('keyup', e => {
   if(!(low in keyToIndex)) return;
   if(!sustainPedal) noteOffFromKey(low);
 });
-
-function parseInterval(str: string, fallback: Interval): Interval {
-  if(!str){ return fallback; }
-  const s = str.trim();
-  // cents pattern: number ending with c or plain number + 'c'
-  const centsMatch = s.match(/^([+-]?[0-9]+(?:\.[0-9]+)?)c$/i);
-  if(centsMatch){ const v = Number(centsMatch[1]); if(isFinite(v)) return { kind:'cents', cents: v }; }
-  // ratio pattern: n/d
-  const ratioMatch = s.match(/^([0-9]+)\s*\/\s*([0-9]+)$/);
-  if(ratioMatch){ try { return { kind:'ratio', ratio: toRatio(BigInt(ratioMatch[1]), BigInt(ratioMatch[2])) }; } catch{/*ignore*/} }
-  // plain number treat as cents
-  const num = Number(s);
-  if(isFinite(num)) return { kind:'cents', cents: num };
-  return fallback;
-}
-
-function intervalToDisplay(i: Interval): string {
-  if(i.kind==='ratio') return `${i.ratio.n}/${i.ratio.d}`;
-  return i.cents.toFixed(3)+'c';
-}
-
-function intervalToCents(i: Interval): number {
-  if(i.kind==='ratio') return 1200 * (Math.log(Number(i.ratio.n)) - Math.log(Number(i.ratio.d))) / Math.log(2);
-  return i.cents;
-}
 
 function getParams(){
   const periodI = parseInterval(periodInput.value, { kind:'ratio', ratio: toRatio(2n,1n) });
@@ -342,137 +319,22 @@ volumeSlider.addEventListener('change', async ()=>{ /* ensure ctx resumed after 
 
 function rebuild(){
   const P = getParams();
-  const ref = { refHz: P.refHz, refNoteCents: 0 };
-  // Primary generator collection
-  const coll1 = stackGenerator(P.periodInterval, P.generatorInterval, { steps: P.steps, includeUnison: P.includeUnison }, ref, 'g1');
-  // Rotate primary if requested
-  const rootIdx1 = Number(generatorRoot.value) || 0;
-  if(rootIdx1 > 0 && rootIdx1 <= P.steps){
-    const targetId = 'g1-'+rootIdx1;
-    const rootTone = coll1.tones.find(t=> t.id === targetId);
-    if(rootTone){
-      // Re-base: shift so chosen root becomes 0c @ refHz. Frequencies should reflect wrapped in-period positions.
-      const rootAbs = rootTone.cents;
-  // NOTE (collapsed-rotation): We intentionally compute frequency from WRAPPED in-period position (posCents)
-  // rather than unwrapped relative cents. This collapses all tones into a single period so every rotation
-  // presents a self-contained scale from 1/1 up to (but not including) the period. Unwrapped cents are kept
-  // in t.cents (relative to the chosen root) for possible future multi-octave features.
-  for(const t of coll1.tones){
-        const rel = t.cents - rootAbs; // unwrapped relative
-        const wrapped = ((rel % coll1.periodCents) + coll1.periodCents) % coll1.periodCents; // position inside period
-        t.cents = rel;            // keep unwrapped relative cents for potential external uses
-        t.posCents = wrapped;     // visual / ratio comparison uses wrapped
-        t.freqHz = P.refHz * Math.pow(2, wrapped/1200); // IMPORTANT: use wrapped so audible scale matches displayed posCents
-      }
-      // Root tone canonical
-      rootTone.cents = 0; rootTone.posCents = 0; rootTone.freqHz = P.refHz;
-      coll1.tones.sort((a,b)=> a.posCents - b.posCents);
-      // Recompute and wrap ratios relative to new root so that 1/1 <= r < periodRatio (if available)
-      if(rootTone.ratio){
-  const rootR = rootTone.ratio;
-  const one = { n:1n, d:1n } as const;
-        const periodR = P.periodInterval.kind==='ratio' ? P.periodInterval.ratio : undefined;
-        for(const t of coll1.tones){
-          if(t===rootTone){ t.ratio = one; continue; }
-          if(!t.ratio){ delete (t as any).ratio; continue; }
-          try {
-            let r = ratioDiv(t.ratio, rootR); // g^(k-root)
-            if(periodR){
-              // bring into [1, periodR)
-              while(ratioCompare(r, periodR) >= 0) r = ratioDiv(r, periodR);
-              while(ratioCompare(r, one) < 0) r = ratioMul(r, periodR);
-            } else {
-              // ensure >=1 (single inversion if <1) when no exact period ratio
-              if(r.n * 1n < r.d * 1n) r = ratioDiv(one as any, r);
-            }
-            t.ratio = r;
-          } catch { delete (t as any).ratio; }
-        }
-      } else { for(const t of coll1.tones) delete (t as any).ratio; }
-      // Debug consistency check (dev only)
-      if((window as any).__debugRotation){
-        for(const t of coll1.tones){
-          const ideal = P.refHz * Math.pow(2, t.posCents/1200);
-          if(Math.abs(ideal - t.freqHz) > 0.01){ console.warn('[rotation mismatch freq]', t.id, t.posCents, t.freqHz, 'ideal', ideal); }
-          if(t.ratio){
-            const cents = 1200 * (Math.log(Number(t.ratio.n)) - Math.log(Number(t.ratio.d))) / Math.log(2);
-            if(Math.abs(cents - t.posCents) > 0.6){ console.warn('[rotation mismatch ratio]', t.id, 'ratioCents', cents.toFixed(3), 'posCents', t.posCents.toFixed(3)); }
-          }
-        }
-      }
-    }
-  }
-  if(P.generator2Interval){
-  const coll2 = stackGenerator(P.periodInterval, P.generator2Interval, { steps: P.steps2 ?? P.steps, includeUnison: false }, ref, 'g2');
-    // Rotate secondary if requested
-    const rootIdx2 = Number((document.querySelector('#generator2Root') as HTMLInputElement)?.value || '0') || 0;
-    const steps2Max = P.steps2 ?? P.steps;
-    if(rootIdx2 > 0 && rootIdx2 <= steps2Max){
-      const targetId2 = 'g2-'+rootIdx2;
-      const rootTone2 = coll2.tones.find(t=> t.id === targetId2);
-      if(rootTone2){
-          const rootAbs2 = rootTone2.cents;
-    // Same collapsed-rotation semantics for second generator collection.
-    for(const t of coll2.tones){
-            const rel2 = t.cents - rootAbs2;
-            const wrapped2 = ((rel2 % coll2.periodCents)+coll2.periodCents)%coll2.periodCents;
-            t.cents = rel2;
-            t.posCents = wrapped2;
-            t.freqHz = P.refHz * Math.pow(2, wrapped2/1200);
-          }
-          rootTone2.cents=0; rootTone2.posCents=0; rootTone2.freqHz=P.refHz;
-          coll2.tones.sort((a,b)=> a.posCents-b.posCents);
-          if(rootTone2.ratio){
-            const rootR2 = rootTone2.ratio;
-            const one2 = { n:1n, d:1n } as const;
-            const periodR2 = P.periodInterval.kind==='ratio' ? P.periodInterval.ratio : undefined;
-            for(const t of coll2.tones){
-              if(t===rootTone2){ t.ratio = one2; continue; }
-              if(!t.ratio){ delete (t as any).ratio; continue; }
-              try {
-                let r2 = ratioDiv(t.ratio, rootR2);
-                if(periodR2){
-                  while(ratioCompare(r2, periodR2) >= 0) r2 = ratioDiv(r2, periodR2);
-                  while(ratioCompare(r2, one2) < 0) r2 = ratioMul(r2, periodR2);
-                } else {
-                  if(r2.n * 1n < r2.d * 1n) r2 = ratioDiv(one2 as any, r2);
-                }
-                t.ratio = r2;
-              } catch { delete (t as any).ratio; }
-            }
-          } else { for(const t of coll2.tones) delete (t as any).ratio; }
-          if((window as any).__debugRotation){
-            for(const t of coll2.tones){
-              const ideal = P.refHz * Math.pow(2, t.posCents/1200);
-              if(Math.abs(ideal - t.freqHz) > 0.01){ console.warn('[rotation2 mismatch freq]', t.id); }
-              if(t.ratio){
-                const cents = 1200 * (Math.log(Number(t.ratio.n)) - Math.log(Number(t.ratio.d))) / Math.log(2);
-                if(Math.abs(cents - t.posCents) > 0.6){ console.warn('[rotation2 mismatch ratio]', t.id); }
-              }
-            }
-          }
-      }
-    }
-    // Merge tones (dedupe by posCents within ~0.5 cents)
-    const merged: ToneCollection = { periodCents: coll1.periodCents, tones: [] };
-    const pushUnique = (tones: ToneCollection['tones'])=>{
-      for(const t of tones){
-        if(!merged.tones.some(x=> Math.abs(x.posCents - t.posCents) < 0.5)) merged.tones.push(t);
-      }
-    };
-    pushUnique(coll1.tones);
-    // For second generator keep original step in t.index but display logic previously offset by +1000.
-    // We retain underlying index but add display label semantics later; preserve id (already unique via prefix).
-    pushUnique(coll2.tones.map(t=>({ ...t })));
-    merged.tones.sort((a,b)=>a.posCents-b.posCents);
-    coll = merged;
-  } else {
-    coll = coll1;
-  }
-// steps2 live update triggers rebuild
-[steps2].forEach(el => el.addEventListener('input', rebuild));
-  lastParams = { periodInterval: P.periodInterval, generatorInterval: P.generatorInterval, generator2Interval: P.generator2Interval };
+  const { coll: newColl, lastParams: lp } = buildScale({
+    periodInterval: P.periodInterval,
+    generatorInterval: P.generatorInterval,
+    generator2Interval: P.generator2Interval,
+    steps: P.steps,
+    steps2: P.steps2,
+    includeUnison: P.includeUnison,
+    refHz: P.refHz,
+    primaryRootIndex: Number(generatorRoot.value) || 0,
+    secondaryRootIndex: Number(generator2Root.value) || 0,
+  });
+  coll = newColl;
+  lastParams = lp;
   emit('scale/update', { coll, params: P });
+  // steps2 live update triggers rebuild (ensure listener attached once)
+  if(!(rebuild as any)._steps2Bound){ [steps2].forEach(el => el.addEventListener('input', rebuild)); (rebuild as any)._steps2Bound = true; }
   updatePeriodShiftUI();
   // Pitch analysis updates
   renderPitchTable(coll);
