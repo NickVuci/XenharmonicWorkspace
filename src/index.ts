@@ -154,12 +154,9 @@ function updateActiveRowHighlights(_coll: ToneCollection | null){ if(!paTable) r
 steps2.addEventListener('input', ()=>{ if(generator2Wrap.style.display !== 'none') rebuild(); });
 // Dynamic steps listeners
 function attachDynamicListeners(dg: DynamicGen){
+  // Steps and root still trigger rebuild; input+slider events handled globally by sliders module
   dg.steps.addEventListener('input', rebuild);
   dg.root.addEventListener('input', rebuild);
-  dg.input.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); rebuild(); (e.target as HTMLElement).blur(); } if(e.key==='ArrowUp'||e.key==='ArrowDown'){ e.preventDefault(); let cents = 0; const val = dg.input.value.trim(); if(val.endsWith('c')){ cents = parseFloat(val.slice(0,-1))||0; } else { /* future: parseInterval for ratio */ } cents += (e.key==='ArrowUp'?0.001:-0.001); if(cents<0) cents=0; dg.input.value = cents.toFixed(3)+'c'; rebuild(); } });
-  dg.input.addEventListener('blur', rebuild);
-  dg.slider.addEventListener('input', ()=>{ const v = parseFloat(dg.slider.value)||0; dg.input.value = v.toFixed(3)+'c'; /* commit */ });
-  dg.slider.addEventListener('change', rebuild);
 }
 function commitPeriod(){ rebuild(); }
 function commitGenerator(){ rebuild(); }
@@ -180,29 +177,7 @@ function refreshSliderBindings(){
 }
 refreshSliderBindings();
 periodInput.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); commitPeriod(); (e.target as HTMLElement).blur(); } });
-generatorInput.addEventListener('keydown', e=>{
-  if(e.key==='Enter'){
-    e.preventDefault();
-    commitGenerator();
-    (e.target as HTMLElement).blur();
-    return;
-  }
-  if(e.key==='ArrowUp' || e.key==='ArrowDown'){
-    e.preventDefault();
-    // Parse current interval; convert to cents, adjust ±0.001, update display, rebuild
-  const curI = parseInterval(generatorInput.value, { kind:'ratio', ratio: toRatio(3n,2n) });
-  let cents: number = intervalToCents(curI);
-    const delta = (e.key==='ArrowUp') ? 0.001 : -0.001;
-    cents += delta;
-    // Clamp to >= 0, leave upper bound to period later during rebuild normalization
-    if(cents < 0) cents = 0;
-    generatorInput.value = cents.toFixed(3) + 'c';
-    // Lightweight immediate rebuild
-    commitGenerator();
-  }
-});
 periodInput.addEventListener('blur', ()=> commitPeriod());
-generatorInput.addEventListener('blur', ()=> commitGenerator());
 volumeSlider.addEventListener('input', async ()=>{ try { const v = Number(volumeSlider.value)||0; (window as any).__setMasterVolume?.(v); } catch{} });
 volumeSlider.addEventListener('change', async ()=>{ /* ensure ctx resumed after explicit user action */ try { const ctx = (window as any).AudioContextInstance; } catch{} });
 
@@ -267,8 +242,7 @@ addSecondGenBtn.addEventListener('click', ()=>{
   refreshSliderBindings();
   rebuild();
 });
-generator2Input.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); rebuild(); (e.target as HTMLElement).blur(); } if(e.key==='ArrowUp'||e.key==='ArrowDown'){ e.preventDefault(); let cents = 0; const val = generator2Input.value.trim(); if(val.endsWith('c')){ cents = parseFloat(val.slice(0,-1))||0; } else { const curI = parseInterval(generator2Input.value, parseInterval(generatorInput.value,{ kind:'ratio', ratio: toRatio(3n,2n)})); cents = intervalToCents(curI); } cents += (e.key==='ArrowUp'?0.001:-0.001); if(cents<0) cents=0; generator2Input.value = cents.toFixed(3)+'c'; rebuild(); } });
-generator2Input.addEventListener('blur', ()=> rebuild());
+// Secondary and dynamic generator inputs/sliders managed uniformly by slider bindings
 
 (async function main(){
   await initToneIfAvailable();

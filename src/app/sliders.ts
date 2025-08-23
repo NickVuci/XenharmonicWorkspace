@@ -16,18 +16,20 @@ export function initGeneratorSliders(deps: SliderDeps){
   const PRIMARY_REBUILD_THROTTLE_MS = 75;
   const periodIntervalGetter = deps.getPeriodInterval;
   deps.bindings.forEach((b, idx)=>{
+  if((b.slider as any).dataset.genBound){ return; }
+  (b.slider as any).dataset.genBound = '1';
     let sliderActive = false;
     let lastRebuild = 0;
     const isPrimary = idx===0;
     const commit = ()=> b.onCommit();
+  const TYPING_DEBOUNCE_MS = 120;
+  let typingTimer: number | undefined;
     b.slider.addEventListener('input', ()=>{
       sliderActive = true;
       const val = Number(b.slider.value);
       b.input.value = val.toFixed(3)+'c';
-      if(isPrimary){
-        const now = performance.now();
-        if(now - lastRebuild >= PRIMARY_REBUILD_THROTTLE_MS){ lastRebuild = now; commit(); }
-      }
+      const now = performance.now();
+      if(now - lastRebuild >= PRIMARY_REBUILD_THROTTLE_MS){ lastRebuild = now; commit(); }
     });
     b.slider.addEventListener('pointerdown', e=>{ if(document.activeElement !== b.slider){ e.preventDefault(); b.slider.focus(); } });
     b.slider.addEventListener('change', ()=>{ sliderActive=false; commit(); });
@@ -59,6 +61,26 @@ export function initGeneratorSliders(deps: SliderDeps){
         commit();
       }
     });
-    b.input.addEventListener('blur', commit);
+    // Live sync while typing (update slider only; do NOT reformat user text until Enter/blur)
+    b.input.addEventListener('input', ()=>{
+      const raw = b.input.value.trim(); if(!raw) return;
+      let cents: number | null = null;
+      if(raw.endsWith('c')){ const num = parseFloat(raw.slice(0,-1)); if(isFinite(num) && num>=0) cents = num; }
+      else if(/^[0-9]*\.?[0-9]+$/.test(raw)){ const num = parseFloat(raw); if(isFinite(num) && num>=0) cents = num; }
+      else if(raw.includes('/')){ try { const iv = parseInterval(raw, { kind:'ratio', ratio: toRatio(3n,2n) }); cents = intervalToCents(iv); } catch{} }
+      if(cents!=null){
+        const max = Number(b.slider.max)||cents; if(cents>max) cents = max; b.slider.value = cents.toFixed(3);
+        if(typingTimer) window.clearTimeout(typingTimer);
+        typingTimer = window.setTimeout(()=>{ commit(); }, TYPING_DEBOUNCE_MS);
+      }
+    });
+    b.input.addEventListener('blur', ()=>{
+      // Normalize only on blur: if plain number, append 'c'; if parsable ratio produce canonical ratio display (leave as given for now)
+      const raw = b.input.value.trim();
+      if(raw && /^[0-9]*\.?[0-9]+$/.test(raw)){
+        const num = parseFloat(raw); if(isFinite(num) && num>=0) b.input.value = num.toFixed(3)+'c';
+      }
+      commit();
+    });
   });
 }
