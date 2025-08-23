@@ -220,16 +220,30 @@ function rebuild(){
 
 // --- Second generator UI events ---
 addSecondGenBtn.addEventListener('click', ()=>{
-  // First click reveals legacy second generator if hidden
+  const MAX_GENERATORS = 5; // TEMPORARY arbitrary cap (includes primary)
+  const totalNow = 1 + (generator2Wrap.style.display !== 'none' ? 1 : 0) + dynamicGenerators.length;
+  if(totalNow >= MAX_GENERATORS){
+    // Already at limit; ensure button disabled.
+    addSecondGenBtn.disabled = true;
+    return;
+  }
+  // First click reveals second generator with defaults
   if(generator2Wrap.style.display === 'none'){
     generator2Wrap.style.display='flex';
     addSecondGenBtn.classList.add('active');
-  refreshSliderBindings();
+    // Apply defaults for generator 2
+    generator2Input.value = '5/4';
+    steps2.value = '1';
+    generator2Root.value = '0';
+    refreshSliderBindings();
     rebuild();
     return;
   }
   // Subsequent clicks add dynamic generators (3+)
   const idx = dynamicGenerators.length + 3; // display index
+  // After computing idx, check if adding this would exceed cap
+  const projectedTotal = 1 + 1 + dynamicGenerators.length + 1; // g1 + g2 + existing dynamic + new one
+  if(projectedTotal > MAX_GENERATORS){ addSecondGenBtn.disabled = true; return; }
   const wrap = document.createElement('div'); wrap.className='gen-group';
   const label = document.createElement('label'); label.textContent = `Generator ${idx}`; label.htmlFor = `generator${idx}Input`;
   const input = document.createElement('input'); input.type='text'; input.id=`generator${idx}Input`; input.value=''; input.title=`Generator ${idx} ratio or cents`;
@@ -237,6 +251,10 @@ addSecondGenBtn.addEventListener('click', ()=>{
   const sub = document.createElement('div'); sub.className='gen-subrow';
   const stepsInp = document.createElement('input'); stepsInp.type='number'; stepsInp.value='0'; stepsInp.min='0'; stepsInp.step='1'; stepsInp.title=`Max generator ${idx} step index`;
   const rootInp = document.createElement('input'); rootInp.type='number'; rootInp.value='0'; rootInp.min='0'; rootInp.step='1'; rootInp.title=`Root index for generator ${idx}`;
+  // Apply defaults for generators 3-5 when created
+  if(idx === 3){ input.value='7/4'; stepsInp.value='1'; }
+  else if(idx === 4){ input.value='11/8'; stepsInp.value='1'; }
+  else if(idx === 5){ input.value='13/8'; stepsInp.value='1'; }
   sub.appendChild(stepsInp); sub.appendChild(rootInp);
   wrap.appendChild(label); wrap.appendChild(input); wrap.appendChild(slider); wrap.appendChild(sub);
   extraGeneratorsWrap.appendChild(wrap);
@@ -245,6 +263,9 @@ addSecondGenBtn.addEventListener('click', ()=>{
   attachDynamicListeners(dg);
   refreshSliderBindings();
   rebuild();
+  // Disable button if we've reached the cap now
+  const afterTotal = 1 + (generator2Wrap.style.display !== 'none' ? 1 : 0) + dynamicGenerators.length;
+  if(afterTotal >= MAX_GENERATORS){ addSecondGenBtn.disabled = true; }
 });
 // Secondary and dynamic generator inputs/sliders managed uniformly by slider bindings
 
@@ -254,7 +275,12 @@ addSecondGenBtn.addEventListener('click', ()=>{
   const offOn = on('tone/noteOn', ({ id }) => { activeIds.add(id); renderSelectionSummary(activeIds, coll); updateActiveRowHighlights(coll); });
   const offOff = on('tone/noteOff', ({ id }) => { activeIds.delete(id); renderSelectionSummary(activeIds, coll); updateActiveRowHighlights(coll); });
   attachAudio();
-  // removed no-op updatePeriodUI / updateGenUI calls
+  // Primary generator defaults only (others added via button)
+  try {
+    generatorInput.value = '3/2';
+    steps.value = '6';
+    generatorRoot.value = '0';
+  } catch{}
   // Initialize views controller (mounts selected views)
   views = createViews({
     chkLine,
