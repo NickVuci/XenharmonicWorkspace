@@ -177,13 +177,13 @@ function commitPeriod(){ rebuild(); }
 function commitGenerator(){ rebuild(); }
 function refreshSliderBindings(){
   const bindings = [
-    { input: generatorInput, slider: generatorSlider, onCommit: ()=> commitGenerator() },
+  { input: generatorInput, slider: generatorSlider, onCommit: ()=> commitGenerator(), commitWhileTyping:false },
   ];
   if(generator2Wrap.style.display !== 'none'){
-    bindings.push({ input: generator2Input, slider: generator2Slider, onCommit: ()=> rebuild() });
+  bindings.push({ input: generator2Input, slider: generator2Slider, onCommit: ()=> rebuild(), commitWhileTyping:false });
   }
   dynamicGenerators.forEach(dg=>{
-    bindings.push({ input: dg.input, slider: dg.slider, onCommit: ()=> rebuild() });
+    bindings.push({ input: dg.input, slider: dg.slider, onCommit: ()=> rebuild(), commitWhileTyping:true });
   });
   initGeneratorSliders({
     bindings,

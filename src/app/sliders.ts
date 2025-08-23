@@ -5,6 +5,8 @@ export interface GenSliderBinding {
   input: HTMLInputElement;
   slider: HTMLInputElement;
   onCommit(): void;
+  /** If false, don't trigger commits while typing (only on Enter/blur/explicit). Defaults to true. */
+  commitWhileTyping?: boolean;
 }
 export interface SliderDeps {
   bindings: GenSliderBinding[]; // first is primary
@@ -70,8 +72,10 @@ export function initGeneratorSliders(deps: SliderDeps){
       else if(raw.includes('/')){ try { const iv = parseInterval(raw, { kind:'ratio', ratio: toRatio(3n,2n) }); cents = intervalToCents(iv); } catch{} }
       if(cents!=null){
         const max = Number(b.slider.max)||cents; if(cents>max) cents = max; b.slider.value = cents.toFixed(3);
-        if(typingTimer) window.clearTimeout(typingTimer);
-        typingTimer = window.setTimeout(()=>{ commit(); }, TYPING_DEBOUNCE_MS);
+        if(b.commitWhileTyping !== false){
+          if(typingTimer) window.clearTimeout(typingTimer);
+          typingTimer = window.setTimeout(()=>{ commit(); }, TYPING_DEBOUNCE_MS);
+        }
       }
     });
     b.input.addEventListener('blur', ()=>{
