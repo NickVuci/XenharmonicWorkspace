@@ -33,6 +33,8 @@ const steps = document.querySelector<HTMLInputElement>("#steps")!;
 const generatorRoot = document.querySelector<HTMLInputElement>("#generatorRoot")!;
 const refHz = document.querySelector<HTMLInputElement>("#refHz")!;
 const volumeSlider = document.querySelector<HTMLInputElement>("#volume")!;
+const collapseToggle = document.querySelector<HTMLInputElement>("#collapseToggle")!;
+const collapseTolerance = document.querySelector<HTMLInputElement>("#collapseTolerance")!;
 
 // Pitch Analysis panel elements
 const paSel = document.querySelector<HTMLElement>('#pa-selection');
@@ -89,6 +91,8 @@ function getParams(){
     dynamicSteps: dynamicGenerators.map(dg=> Math.max(0, Number(dg.steps.value)||0)),
   includeUnison: true,
     refHz: Number(refHz.value||392),
+    collapse: collapseToggle.checked,
+    collapseTolerance: Math.max(0, Number(collapseTolerance.value)||0),
   };
   // normalize inputs to canonical display
   periodInput.value = intervalToDisplay(periodI);
@@ -180,6 +184,9 @@ periodInput.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefau
 periodInput.addEventListener('blur', ()=> commitPeriod());
 volumeSlider.addEventListener('input', async ()=>{ try { const v = Number(volumeSlider.value)||0; (window as any).__setMasterVolume?.(v); } catch{} });
 volumeSlider.addEventListener('change', async ()=>{ /* ensure ctx resumed after explicit user action */ try { const ctx = (window as any).AudioContextInstance; } catch{} });
+// Collapse controls: live rebuild on toggle or tolerance tweak
+collapseToggle.addEventListener('change', rebuild);
+collapseTolerance.addEventListener('input', rebuild);
 
 function rebuild(){
   const P = getParams();
@@ -193,7 +200,8 @@ function rebuild(){
     const rootIdx = dg ? (Number(dg.root.value)||0) : 0;
     gens.push({ interval: iv, steps: P.dynamicSteps[i] ?? P.steps, rootIndex: rootIdx, includeUnison: false, idPrefix: 'g'+(i+3) });
   });
-  const r = buildMultiScale({ periodInterval: P.periodInterval, generators: gens, refHz: P.refHz });
+  const mergeTol = P.collapse ? P.collapseTolerance : 0.0000001; // near zero => keep distinct unless exactly overlapping
+  const r = buildMultiScale({ periodInterval: P.periodInterval, generators: gens, refHz: P.refHz, mergeToleranceCents: mergeTol, preserveCrossPrefixDuplicates: !P.collapse });
   newColl = r.coll; lp = r.lastParams;
   coll = newColl;
   lastParams = lp;

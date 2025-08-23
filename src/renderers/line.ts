@@ -45,7 +45,19 @@ export function mountLine(canvas: HTMLCanvasElement){
   // Group tones by (rounded) position to detect overlaps (e.g., multiple rotated roots at 0c)
   const groupMap = new Map<string, Tone[]>();
   const toneKey = (t:Tone)=> (Math.round(t.posCents*1000)).toString(); // 0.001 cent resolution
-  for(const t of coll.tones){ const k = toneKey(t); let arr = groupMap.get(k); if(!arr){ arr=[]; groupMap.set(k,arr); } arr.push(t); }
+  for(const t of coll.tones){
+    const k = toneKey(t);
+    let arr = groupMap.get(k); if(!arr){ arr=[]; groupMap.set(k,arr); }
+    arr.push(t);
+    // If this tone has mergedIds (collapsed duplicates), create synthetic placeholder entries for stacking only.
+    const mergedIds: string[] | undefined = (t as any).mergedIds;
+    if(mergedIds && mergedIds.length){
+      for(const mid of mergedIds){
+        // Create a lightweight pseudo-tone object for label stacking; shares position/freq.
+        arr.push({ ...t, id: mid } as any);
+      }
+    }
+  }
   // Build quick index lookup for group position
   const groupIndex = new Map<string, { idx:number; size:number }>();
   for(const arr of groupMap.values()){
@@ -62,7 +74,7 @@ export function mountLine(canvas: HTMLCanvasElement){
       const parts = arr[i].id.split('-');
       if(parts.length===2){ const s=parseInt(parts[1],10); if(s===0){ baselineIdx = i; break; } }
     }
-    arr.forEach((t,i)=> groupIndex.set(t.id, { idx:i, size: arr.length, base: baselineIdx } as any));
+  arr.forEach((t,i)=> groupIndex.set(t.id, { idx:i, size: arr.length, base: baselineIdx } as any));
   }
   // Draw non-unison tones first, then unison on top
   for (const tone of coll.tones){
@@ -73,8 +85,8 @@ export function mountLine(canvas: HTMLCanvasElement){
     const parts = tone.id.split('-');
     if(parts.length===2){ genLabel = parts[0]; const s = parseInt(parts[1],10); if(!isNaN(s)) stepRaw = s; }
     const genNumMatch = genLabel.match(/^g(\d+)$/); const genNum = genNumMatch? parseInt(genNumMatch[1],10):1;
-    const isUnison = stepRaw === 0;
-    const label = isUnison ? '0' : (multiGen ? `${genNum}-${stepRaw}` : String(stepRaw));
+  const isUnison = stepRaw === 0;
+  const label = isUnison ? '0' : (multiGen ? `${genNum}-${stepRaw}` : String(stepRaw));
     const isPrimary = isUnison || genNum === 1; // unison always primary styling
     ctx.beginPath(); ctx.arc(x, y, r*2.2, 0, Math.PI*2);
     ctx.fillStyle = isPrimary ? 'rgba(122,162,255,0.08)' : 'rgba(255,170,122,0.08)';
@@ -94,6 +106,23 @@ export function mountLine(canvas: HTMLCanvasElement){
       labelY = (y - 10) + delta * spacing;
     }
     ctx.fillText(label, x, labelY);
+    // Draw labels for any collapsed (merged) tones stacked at same position
+    const mergedIds: string[] | undefined = (tone as any).mergedIds;
+    if(mergedIds && mergedIds.length){
+      for(const mid of mergedIds){
+        const gi2: any = groupIndex.get(mid);
+        if(!gi2) continue;
+        const parts2 = mid.split('-');
+        let step2 = 0; if(parts2.length===2){ const s=parseInt(parts2[1],10); if(!isNaN(s)) step2=s; }
+        const genNumMatch2 = parts2[0].match(/^g(\d+)$/); const genNum2 = genNumMatch2? parseInt(genNumMatch2[1],10):1;
+        const isUnison2 = step2 === 0;
+        const label2 = isUnison2 ? '0' : (multiGen ? `${genNum2}-${step2}` : String(step2));
+        let labelY2 = y - 10; if(gi2 && gi2.size>1){ const spacing=12; const delta2 = gi2.idx - gi2.base; labelY2 = (y - 10) + delta2 * spacing; }
+        const palette2 = genColors[(genNum2-1) % genColors.length];
+        ctx.fillStyle = palette2.label;
+        ctx.fillText(label2, x, labelY2);
+      }
+    }
     dotGeom.push({ x, y, r:r+2, tone });
   }
   // Draw unison last (on top)
@@ -110,6 +139,20 @@ export function mountLine(canvas: HTMLCanvasElement){
     }
     ctx.fillStyle='#ffffff'; ctx.textAlign='center'; ctx.textBaseline='bottom'; ctx.font='12px system-ui, sans-serif';
     ctx.fillText('0', x, labelY);
+    const mergedIds: string[] | undefined = (tone as any).mergedIds;
+    if(mergedIds && mergedIds.length){
+      for(const mid of mergedIds){
+        const gi2: any = groupIndex.get(mid); if(!gi2) continue;
+        const parts2 = mid.split('-'); let step2=0; if(parts2.length===2){ const s=parseInt(parts2[1],10); if(!isNaN(s)) step2=s; }
+        const genNumMatch2 = parts2[0].match(/^g(\d+)$/); const genNum2 = genNumMatch2? parseInt(genNumMatch2[1],10):1;
+        const isUnison2 = step2 === 0;
+        const label2 = isUnison2 ? '0' : (multiGen ? `${genNum2}-${step2}` : String(step2));
+        let labelY2 = y - 10; if(gi2 && gi2.size>1){ const spacing=12; const delta2 = gi2.idx - gi2.base; labelY2 = (y - 10) + delta2 * spacing; }
+        // Use generator palette color for merged duplicates (not white) unless also unison index
+        if(!isUnison2){ const palette2 = genColors[(genNum2-1) % genColors.length]; ctx.fillStyle = palette2.label; } else { ctx.fillStyle='#ffffff'; }
+        ctx.fillText(label2, x, labelY2);
+      }
+    }
     dotGeom.push({ x, y, r:r+2, tone });
   }
     // Synthetic period point aligned with right side (mirrors unison placement on left)

@@ -82,7 +82,13 @@ export function mountCircle(canvas: HTMLCanvasElement){
   // Build overlap groups (rounded 0.001c) to manage label stacking radial inward.
   const groupMap = new Map<string, Tone[]>();
   const keyFor = (t:Tone)=> (Math.round(t.posCents*1000)).toString();
-  for(const t of coll.tones){ const k=keyFor(t); let arr=groupMap.get(k); if(!arr){ arr=[]; groupMap.set(k,arr);} arr.push(t); }
+  for(const t of coll.tones){
+    const k=keyFor(t); let arr=groupMap.get(k); if(!arr){ arr=[]; groupMap.set(k,arr);} arr.push(t);
+    const mergedIds: string[] | undefined = (t as any).mergedIds;
+    if(mergedIds && mergedIds.length){
+      for(const mid of mergedIds){ arr.push({ ...t, id: mid } as any); }
+    }
+  }
   // Prepare lookup for group indices and baseline (tone with step index 0 if present).
   interface GI { idx:number; size:number; base:number }
   const groupIndex = new Map<string, GI>();
@@ -124,6 +130,23 @@ export function mountCircle(canvas: HTMLCanvasElement){
     const lx=cx+Math.cos(a)*labelRad, ly=cy+Math.sin(a)*labelRad;
     ctx.fillStyle=palette.label; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='12px system-ui, sans-serif';
     ctx.fillText(label, lx, ly);
+    // Render labels for any merged (collapsed) tones associated with this tone
+    const mergedIds: string[] | undefined = (tone as any).mergedIds;
+    if(mergedIds && mergedIds.length){
+      for(const mid of mergedIds){
+        const gi2 = groupIndex.get(mid);
+        if(!gi2) continue;
+        const parts2 = mid.split('-'); let step2=0; if(parts2.length===2){ const s=parseInt(parts2[1],10); if(!isNaN(s)) step2=s; }
+        const genNumMatch2 = parts2[0].match(/^g(\d+)$/); const genNum2 = genNumMatch2? parseInt(genNumMatch2[1],10):1;
+        const isUnison2 = step2===0;
+        const label2 = isUnison2 ? '0' : (multiGen ? `${genNum2}-${step2}` : String(step2));
+        let labelRad2 = labelRadBase;
+        if(gi2 && gi2.size>1){ const spacing=12; const delta2=gi2.idx - gi2.base; labelRad2 = labelRadBase - delta2*spacing; if(labelRad2<10) labelRad2=10; }
+        const lx2=cx+Math.cos(a)*labelRad2, ly2=cy+Math.sin(a)*labelRad2;
+        if(isUnison2) ctx.fillStyle='#ffffff'; else { const palette2 = genColors[(genNum2-1)%genColors.length]; ctx.fillStyle=palette2.label; }
+        ctx.fillText(label2, lx2, ly2);
+      }
+    }
     dotGeom.push({ x, y, r:r+2, tone });
   }
   // Unison last
@@ -138,6 +161,21 @@ export function mountCircle(canvas: HTMLCanvasElement){
     if(gi && gi.size>1){ const spacing=12; const delta=gi.idx - gi.base; labelRad = labelRadBase - delta*spacing; if(labelRad<10) labelRad=10; }
     const lx = cx + Math.cos(a)*labelRad; const ly = cy + Math.sin(a)*labelRad;
     ctx.fillStyle='#ffffff'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='12px system-ui, sans-serif'; ctx.fillText('0', lx, ly);
+    const mergedIds: string[] | undefined = (tone as any).mergedIds;
+    if(mergedIds && mergedIds.length){
+      for(const mid of mergedIds){
+        const gi2 = groupIndex.get(mid); if(!gi2) continue;
+        const parts2 = mid.split('-'); let step2=0; if(parts2.length===2){ const s=parseInt(parts2[1],10); if(!isNaN(s)) step2=s; }
+        const genNumMatch2 = parts2[0].match(/^g(\d+)$/); const genNum2 = genNumMatch2? parseInt(genNumMatch2[1],10):1;
+        const isUnison2 = step2===0;
+        const label2 = isUnison2 ? '0' : (multiGen ? `${genNum2}-${step2}` : String(step2));
+        let labelRad2 = labelRadBase;
+        if(gi2 && gi2.size>1){ const spacing=12; const delta2=gi2.idx - gi2.base; labelRad2 = labelRadBase - delta2*spacing; if(labelRad2<10) labelRad2=10; }
+        const lx2 = cx + Math.cos(a)*labelRad2; const ly2 = cy + Math.sin(a)*labelRad2;
+        if(isUnison2) ctx.fillStyle='#ffffff'; else { const palette2 = genColors[(genNum2-1)%genColors.length]; ctx.fillStyle=palette2.label; }
+        ctx.fillText(label2, lx2, ly2);
+      }
+    }
     dotGeom.push({ x, y, r:r+2, tone });
   }
     // Add a playable period point directly above unison (spiral experiment)

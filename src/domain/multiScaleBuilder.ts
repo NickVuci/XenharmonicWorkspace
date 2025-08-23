@@ -13,6 +13,7 @@ export interface MultiBuildParams {
   generators: MultiGenSpec[]; // first is primary
   refHz: number;
   mergeToleranceCents?: number; // default 0.5
+  preserveCrossPrefixDuplicates?: boolean; // when true, keep near-duplicate tones from different generators (no collapsing)
 }
 
 export interface MultiBuildResult {
@@ -36,7 +37,7 @@ export function buildMultiScale(p: MultiBuildParams): MultiBuildResult {
   const tol = p.mergeToleranceCents ?? 0.5;
   let merged = stacks[0];
   for(let i=1;i<stacks.length;i++){
-    merged = mergeCollections(merged, stacks[i], tol);
+    merged = mergeCollections(merged, stacks[i], tol, !!p.preserveCrossPrefixDuplicates);
   }
   // Normalize ratios using primary root
   const primaryRootId = p.generators[0].idPrefix + '-0';
@@ -83,7 +84,7 @@ function normalizeRatios(coll: ToneCollection, rootTone: Tone, periodInterval: I
   }
 }
 
-function mergeCollections(a: ToneCollection, b: ToneCollection, tol: number): ToneCollection {
+function mergeCollections(a: ToneCollection, b: ToneCollection, tol: number, preserveCrossPrefix: boolean): ToneCollection {
   const merged: ToneCollection = { periodCents: a.periodCents, tones: [] };
   const pushUnique = (tones: ToneCollection['tones'])=>{
     for(const t of tones){
@@ -93,10 +94,15 @@ function mergeCollections(a: ToneCollection, b: ToneCollection, tol: number): To
       if(!dup){
         merged.tones.push(t);
       } else {
-        const dupPrefix = dup.id.split('-')[0];
-        if(dupPrefix !== tPrefix){
-          // Keep both by pushing a shallow copy to avoid mutating original arrays.
-          merged.tones.push(t);
+        if(preserveCrossPrefix){
+          // When preserving, keep if different prefix.
+          const dupPrefix = dup.id.split('-')[0];
+          if(dupPrefix !== tPrefix){ merged.tones.push(t); }
+        } else {
+          // Collapsing: record merged id for label stacking visualization.
+          const mi = (dup as any).mergedIds as string[] | undefined;
+          if(mi){ if(!mi.includes(t.id)) mi.push(t.id); }
+          else { (dup as any).mergedIds = [ t.id ]; }
         }
       }
     }
