@@ -40,8 +40,11 @@ export function mountLine(canvas: HTMLCanvasElement){
   // Determine if multi-generator (more than one unique prefix)
   const prefixes = new Set(coll.tones.map(t=> t.id.split('-')[0]));
   const multiGen = prefixes.size > 1;
-  // Fixed unison tone = primary generator step 0 (g1-0) regardless of rotation.
-  let unisonTone: Tone | undefined = coll.tones.find(t=> t.id==='g1-0') || coll.tones.find(t=> t.index===0);
+  // Universal unison tone id '0'
+  let unisonTone: Tone | undefined = coll.tones.find(t=> t.id==='0');
+  // Generator metadata for signed labeling (attached by builders)
+  const genMeta: any = (coll as any).__genMeta || { roots:{}, steps:{} };
+  const roots: Record<string, number> = genMeta.roots || {};
   // Group tones by (rounded) position to detect overlaps (e.g., multiple rotated roots at 0c)
   const groupMap = new Map<string, Tone[]>();
   const toneKey = (t:Tone)=> (Math.round(t.posCents*1000)).toString(); // 0.001 cent resolution
@@ -84,10 +87,12 @@ export function mountLine(canvas: HTMLCanvasElement){
     let genLabel = 'g1'; let stepRaw = tone.index; // fallback
     const parts = tone.id.split('-');
     if(parts.length===2){ genLabel = parts[0]; const s = parseInt(parts[1],10); if(!isNaN(s)) stepRaw = s; }
-    const genNumMatch = genLabel.match(/^g(\d+)$/); const genNum = genNumMatch? parseInt(genNumMatch[1],10):1;
-  const isUnison = stepRaw === 0;
-  const label = isUnison ? '0' : (multiGen ? `${genNum}-${stepRaw}` : String(stepRaw));
-    const isPrimary = isUnison || genNum === 1; // unison always primary styling
+  const genNumMatch = genLabel.match(/^g(\d+)$/); const genNum = genNumMatch? parseInt(genNumMatch[1],10):1;
+  const isUniversal = tone.id === '0';
+  const rootIdx = roots[genLabel] ?? 0;
+  const signed = stepRaw - rootIdx;
+  const label = isUniversal ? '0' : (multiGen ? `${genNum}${signed>0? '+'+signed : String(signed)}` : (signed>0? '+'+signed : String(signed)));
+  const isPrimary = isUniversal || genNum === 1; // universal or primary styling
     ctx.beginPath(); ctx.arc(x, y, r*2.2, 0, Math.PI*2);
     ctx.fillStyle = isPrimary ? 'rgba(122,162,255,0.08)' : 'rgba(255,170,122,0.08)';
     ctx.fill();
@@ -114,12 +119,14 @@ export function mountLine(canvas: HTMLCanvasElement){
         if(!gi2) continue;
         const parts2 = mid.split('-');
         let step2 = 0; if(parts2.length===2){ const s=parseInt(parts2[1],10); if(!isNaN(s)) step2=s; }
-        const genNumMatch2 = parts2[0].match(/^g(\d+)$/); const genNum2 = genNumMatch2? parseInt(genNumMatch2[1],10):1;
-        const isUnison2 = step2 === 0;
-        const label2 = isUnison2 ? '0' : (multiGen ? `${genNum2}-${step2}` : String(step2));
+  const genNumMatch2 = parts2[0].match(/^g(\d+)$/); const genNum2 = genNumMatch2? parseInt(genNumMatch2[1],10):1;
+  const isUniversal2 = mid === '0';
+  const rootIdx2 = roots[parts2[0]] ?? 0;
+  const signed2 = step2 - rootIdx2;
+  const label2 = isUniversal2 ? '0' : (multiGen ? `${genNum2}${signed2>0? '+'+signed2 : String(signed2)}` : (signed2>0? '+'+signed2 : String(signed2)));
         let labelY2 = y - 10; if(gi2 && gi2.size>1){ const spacing=12; const delta2 = gi2.idx - gi2.base; labelY2 = (y - 10) + delta2 * spacing; }
-        const palette2 = genColors[(genNum2-1) % genColors.length];
-        ctx.fillStyle = palette2.label;
+  const palette2 = genColors[(genNum2-1) % genColors.length];
+  ctx.fillStyle = palette2.label;
         ctx.fillText(label2, x, labelY2);
       }
     }
@@ -144,12 +151,14 @@ export function mountLine(canvas: HTMLCanvasElement){
       for(const mid of mergedIds){
         const gi2: any = groupIndex.get(mid); if(!gi2) continue;
         const parts2 = mid.split('-'); let step2=0; if(parts2.length===2){ const s=parseInt(parts2[1],10); if(!isNaN(s)) step2=s; }
-        const genNumMatch2 = parts2[0].match(/^g(\d+)$/); const genNum2 = genNumMatch2? parseInt(genNumMatch2[1],10):1;
-        const isUnison2 = step2 === 0;
-        const label2 = isUnison2 ? '0' : (multiGen ? `${genNum2}-${step2}` : String(step2));
+  const genNumMatch2 = parts2[0].match(/^g(\d+)$/); const genNum2 = genNumMatch2? parseInt(genNumMatch2[1],10):1;
+  const isUniversal2 = mid === '0';
+  const rootIdx2 = roots[parts2[0]] ?? 0;
+  const signed2 = step2 - rootIdx2;
+  const label2 = isUniversal2 ? '0' : (multiGen ? `${genNum2}${signed2>0? '+'+signed2 : String(signed2)}` : (signed2>0? '+'+signed2 : String(signed2)));
         let labelY2 = y - 10; if(gi2 && gi2.size>1){ const spacing=12; const delta2 = gi2.idx - gi2.base; labelY2 = (y - 10) + delta2 * spacing; }
-        // Use generator palette color for merged duplicates (not white) unless also unison index
-        if(!isUnison2){ const palette2 = genColors[(genNum2-1) % genColors.length]; ctx.fillStyle = palette2.label; } else { ctx.fillStyle='#ffffff'; }
+  // Use generator palette color for merged duplicates (not white) unless universal
+  if(!isUniversal2){ const palette2b = genColors[(genNum2-1) % genColors.length]; ctx.fillStyle = palette2b.label; } else { ctx.fillStyle='#ffffff'; }
         ctx.fillText(label2, x, labelY2);
       }
     }

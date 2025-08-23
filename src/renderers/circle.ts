@@ -69,8 +69,11 @@ export function mountCircle(canvas: HTMLCanvasElement){
     ];
   const prefixes = new Set(coll.tones.map(t=> t.id.split('-')[0]));
   const multiGen = prefixes.size > 1;
-  // Fixed unison tone = primary generator step 0 (g1-0) regardless of rotation.
-  let unisonTone: Tone | undefined = coll.tones.find(t=> t.id==='g1-0') || coll.tones.find(t=> t.index===0);
+  // Universal unison tone id '0'
+  let unisonTone: Tone | undefined = coll.tones.find(t=> t.id==='0');
+  // Generator metadata for signed labeling
+  const genMeta: any = (coll as any).__genMeta || { roots:{}, steps:{} };
+  const roots: Record<string, number> = genMeta.roots || {};
   let periodDot: { x:number; y:number; r:number; tone: Tone } | null = null;
   // Helper: map normalized p in [0,1) to spiral coordinates (matching drawn curve)
   const spiralCoord = (p:number)=>{
@@ -112,9 +115,11 @@ export function mountCircle(canvas: HTMLCanvasElement){
     const p = tone.posCents / coll.periodCents; const { a, rad, x, y } = spiralCoord(p);
     let genLabel = 'g1'; let stepRaw = tone.index;
     const parts = tone.id.split('-'); if(parts.length===2){ genLabel=parts[0]; const s=parseInt(parts[1],10); if(!isNaN(s)) stepRaw=s; }
-    const genNumMatch = genLabel.match(/^g(\d+)$/); const genNum = genNumMatch? parseInt(genNumMatch[1],10):1;
-    const isUnison = stepRaw === 0;
-    const label = isUnison ? '0' : (multiGen ? `${genNum}-${stepRaw}` : String(stepRaw));
+  const genNumMatch = genLabel.match(/^g(\d+)$/); const genNum = genNumMatch? parseInt(genNumMatch[1],10):1;
+  const isUniversal = tone.id === '0';
+  const rootIdx = roots[genLabel] ?? 0;
+  const signed = stepRaw - rootIdx;
+  const label = isUniversal ? '0' : (multiGen ? `${genNum}${signed>0? '+'+signed : String(signed)}` : (signed>0? '+'+signed : String(signed)));
     const palette = genColors[(genNum-1) % genColors.length];
   ctx.beginPath(); ctx.arc(x,y,r*2.2,0,Math.PI*2); ctx.fillStyle=palette.halo; ctx.fill();
   ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle=palette.base; ctx.strokeStyle=palette.stroke; ctx.fill(); ctx.lineWidth=1.5; ctx.stroke();
@@ -137,13 +142,15 @@ export function mountCircle(canvas: HTMLCanvasElement){
         const gi2 = groupIndex.get(mid);
         if(!gi2) continue;
         const parts2 = mid.split('-'); let step2=0; if(parts2.length===2){ const s=parseInt(parts2[1],10); if(!isNaN(s)) step2=s; }
-        const genNumMatch2 = parts2[0].match(/^g(\d+)$/); const genNum2 = genNumMatch2? parseInt(genNumMatch2[1],10):1;
-        const isUnison2 = step2===0;
-        const label2 = isUnison2 ? '0' : (multiGen ? `${genNum2}-${step2}` : String(step2));
+  const genNumMatch2 = parts2[0].match(/^g(\d+)$/); const genNum2 = genNumMatch2? parseInt(genNumMatch2[1],10):1;
+  const isUniversal2 = mid === '0';
+  const rootIdx2 = roots[parts2[0]] ?? 0;
+  const signed2 = step2 - rootIdx2;
+  const label2 = isUniversal2 ? '0' : (multiGen ? `${genNum2}${signed2>0? '+'+signed2 : String(signed2)}` : (signed2>0? '+'+signed2 : String(signed2)));
         let labelRad2 = labelRadBase;
         if(gi2 && gi2.size>1){ const spacing=12; const delta2=gi2.idx - gi2.base; labelRad2 = labelRadBase - delta2*spacing; if(labelRad2<10) labelRad2=10; }
         const lx2=cx+Math.cos(a)*labelRad2, ly2=cy+Math.sin(a)*labelRad2;
-        if(isUnison2) ctx.fillStyle='#ffffff'; else { const palette2 = genColors[(genNum2-1)%genColors.length]; ctx.fillStyle=palette2.label; }
+  if(isUniversal2) ctx.fillStyle='#ffffff'; else { const palette2 = genColors[(genNum2-1)%genColors.length]; ctx.fillStyle=palette2.label; }
         ctx.fillText(label2, lx2, ly2);
       }
     }
@@ -166,13 +173,15 @@ export function mountCircle(canvas: HTMLCanvasElement){
       for(const mid of mergedIds){
         const gi2 = groupIndex.get(mid); if(!gi2) continue;
         const parts2 = mid.split('-'); let step2=0; if(parts2.length===2){ const s=parseInt(parts2[1],10); if(!isNaN(s)) step2=s; }
-        const genNumMatch2 = parts2[0].match(/^g(\d+)$/); const genNum2 = genNumMatch2? parseInt(genNumMatch2[1],10):1;
-        const isUnison2 = step2===0;
-        const label2 = isUnison2 ? '0' : (multiGen ? `${genNum2}-${step2}` : String(step2));
+  const genNumMatch2 = parts2[0].match(/^g(\d+)$/); const genNum2 = genNumMatch2? parseInt(genNumMatch2[1],10):1;
+  const isUniversal2 = mid === '0';
+  const rootIdx2 = roots[parts2[0]] ?? 0;
+  const signed2 = step2 - rootIdx2;
+  const label2 = isUniversal2 ? '0' : (multiGen ? `${genNum2}${signed2>0? '+'+signed2 : String(signed2)}` : (signed2>0? '+'+signed2 : String(signed2)));
         let labelRad2 = labelRadBase;
         if(gi2 && gi2.size>1){ const spacing=12; const delta2=gi2.idx - gi2.base; labelRad2 = labelRadBase - delta2*spacing; if(labelRad2<10) labelRad2=10; }
         const lx2 = cx + Math.cos(a)*labelRad2; const ly2 = cy + Math.sin(a)*labelRad2;
-        if(isUnison2) ctx.fillStyle='#ffffff'; else { const palette2 = genColors[(genNum2-1)%genColors.length]; ctx.fillStyle=palette2.label; }
+  if(isUniversal2) ctx.fillStyle='#ffffff'; else { const palette2 = genColors[(genNum2-1)%genColors.length]; ctx.fillStyle=palette2.label; }
         ctx.fillText(label2, lx2, ly2);
       }
     }

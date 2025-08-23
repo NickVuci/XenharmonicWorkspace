@@ -24,7 +24,7 @@ export function createKeyboard(deps: KeyboardDeps): KeyboardController {
   function periodMultiplier(){ return deps.getPeriodMultiplier(); }
 
   function getRootTone(coll: ToneCollection): Tone | undefined {
-    return coll.tones.find(t=> Math.abs(t.posCents) < 1e-6) || coll.tones.find(t=> t.index===0) || coll.tones[0];
+  return coll.tones.find(t=> t.id==='0') || coll.tones.find(t=> Math.abs(t.posCents) < 1e-6) || coll.tones.find(t=> t.index===0) || coll.tones[0];
   }
 
   function noteOnFromKey(k: string){

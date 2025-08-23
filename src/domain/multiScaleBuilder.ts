@@ -39,9 +39,14 @@ export function buildMultiScale(p: MultiBuildParams): MultiBuildResult {
   for(let i=1;i<stacks.length;i++){
     merged = mergeCollections(merged, stacks[i], tol, !!p.preserveCrossPrefixDuplicates);
   }
-  // Normalize ratios using primary root
-  const primaryRootId = p.generators[0].idPrefix + '-0';
-  const rootTone = merged.tones.find(t=> t.id===primaryRootId) || merged.tones[0];
+  // Inject universal unison before normalization
+  merged = injectUniversalUnison(merged, p.refHz, p.periodInterval);
+  // Attach generator metadata for signed label computation
+  const roots: Record<string, number> = {}; const steps: Record<string, number> = {};
+  for(const g of p.generators){ roots[g.idPrefix] = g.rootIndex; steps[g.idPrefix] = g.steps; }
+  (merged as any).__genMeta = { roots, steps };
+  // Normalize ratios using universal unison
+  const rootTone = merged.tones.find(t=> t.id==='0') || merged.tones[0];
   normalizeRatios(merged, rootTone, p.periodInterval);
   const lastParams = { periodInterval: p.periodInterval, generatorInterval: p.generators[0].interval, generator2Interval: p.generators[1]?.interval };
   return { coll: merged, lastParams };
@@ -112,4 +117,15 @@ function mergeCollections(a: ToneCollection, b: ToneCollection, tol: number, pre
   // Sort; duplicates (same posCents) from different generators will appear adjacent.
   merged.tones.sort((x,y)=> x.posCents - y.posCents || x.id.localeCompare(y.id));
   return merged;
+}
+
+/** Insert a universal unison tone id '0'. Remove existing near-zero tones (g1-0 etc.). */
+function injectUniversalUnison(coll: ToneCollection, refHz: number, periodInterval: Interval): ToneCollection {
+  const ONE_CENT = 1e-6;
+  coll.tones = coll.tones.filter(t=> t.id==='0' || Math.abs(t.posCents) >= ONE_CENT);
+  if(!coll.tones.find(t=> t.id==='0')){
+    coll.tones.push({ id:'0', index:0, posCents:0, cents:0, freqHz: refHz, ratio:{ n:1n, d:1n } });
+  }
+  coll.tones.sort((a,b)=> a.posCents - b.posCents || a.id.localeCompare(b.id));
+  return coll;
 }

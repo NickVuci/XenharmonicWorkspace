@@ -37,6 +37,10 @@ export function buildScale(p: BuildParams): BuildResult {
     coll = coll1;
   }
   const lastParams = { periodInterval: p.periodInterval, generatorInterval: p.generatorInterval, generator2Interval: p.generator2Interval };
+  // Inject universal unison (id '0') as a constant reference, replacing any generator-specific unison tone.
+  coll = injectUniversalUnison(coll, p.refHz, p.periodInterval);
+  // Attach generator meta for labeling consistency with multi builder
+  (coll as any).__genMeta = { roots: { g1: p.primaryRootIndex, ...(p.generator2Interval? { g2: p.secondaryRootIndex||0 }: {}) }, steps: { g1: p.steps, ...(p.generator2Interval? { g2: (p.steps2 ?? p.steps) }: {}) } };
   return { coll, lastParams };
 }
 
@@ -97,4 +101,17 @@ function mergeCollections(a: ToneCollection, b: ToneCollection, tol: number): To
   pushUnique(b.tones.map(t=> ({ ...t }))); // shallow copy second set
   merged.tones.sort((x,y)=> x.posCents - y.posCents);
   return merged;
+}
+
+/** Ensure a single universal unison tone with id '0' exists (ratio 1/1, freq refHz) and remove other ~0c duplicates. */
+function injectUniversalUnison(coll: ToneCollection, refHz: number, periodInterval: Interval): ToneCollection {
+  const ONE_CENT = 1e-6;
+  // Remove any existing near-zero tones (generator-specific unisons) except already injected '0'
+  coll.tones = coll.tones.filter(t=> t.id==='0' || Math.abs(t.posCents) >= ONE_CENT);
+  if(!coll.tones.find(t=> t.id==='0')){
+    const unison: Tone = { id: '0', index: 0, posCents: 0, cents: 0, freqHz: refHz, ratio: { n:1n, d:1n } };
+    coll.tones.push(unison);
+  }
+  coll.tones.sort((a,b)=> a.posCents - b.posCents || a.id.localeCompare(b.id));
+  return coll;
 }
