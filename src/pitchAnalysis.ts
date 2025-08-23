@@ -53,10 +53,29 @@ export function renderPitchTable(deps: PitchAnalysisDeps){
       const delta = ((t.posCents - root.posCents) % coll.periodCents + coll.periodCents) % coll.periodCents;
       ratioStr = '~'+approxRatioFromCents(delta).ratio;
     }
+    // Derive signed generator label matching diagram notation: g + signed offset (multi-gen) or just signed offset (single gen)
     let displayId = '';
-    const m = t.id.match(/^g(\d+)-(\d+)$/);
-    if(m){ const g=m[1]; const s=m[2]; displayId = multiGen ? `${g}-${s}` : s; }
-    else displayId = t.id;
+    if(t.id==='0'){ displayId = '0'; }
+    else {
+      const parts = t.id.split('-');
+      if(parts.length===2){
+        const gen = parts[0];
+        const stepIdx = parseInt(parts[1],10);
+        // Retrieve generator root offsets if metadata is attached to collection
+        const genMeta: any = (coll as any).__genMeta || { roots:{} };
+        const roots: Record<string, number> = genMeta.roots || {};
+        const rootIdx = roots[gen] ?? 0;
+        const signed = stepIdx - rootIdx;
+        const genNumMatch = gen.match(/^g(\d+)$/); const genNum = genNumMatch? genNumMatch[1]:gen;
+        if(multiGen){
+          displayId = `${genNum}${signed>0? '+'+signed : String(signed)}`;
+        } else {
+          displayId = signed>0? '+'+signed : String(signed);
+        }
+      } else {
+        displayId = t.id; // fallback
+      }
+    }
     tr.innerHTML = `<td style="padding:2px 4px;">${ordinal}</td>`+
                    `<td>${displayId}</td>`+
                    `<td>${t.posCents.toFixed(1)}</td>`+
