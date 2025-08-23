@@ -10,16 +10,21 @@
   <header>
     <!-- Main top controls + right side panel -->
     <div class="controls">
-      <fieldset class="seg">
+      <div class="controls-left">
+      <fieldset class="seg views-box">
         <legend>Views</legend>
         <label><input type="checkbox" id="view-line" checked> Line</label>
         <label><input type="checkbox" id="view-circle" checked> Circle</label>
       </fieldset>
-      <div class="sep"></div>
-  <label>Period</label>
-  <input id="periodInput" type="text" value="2/1" title="Enter ratio (e.g. 3/2) or cents (e.g. 1200c)" />
-      <div class="sep"></div>
-  <div class="gen-group" id="generator1-wrap">
+      </div>
+      <div class="controls-main">
+  <div class="compact-pg">
+        <div class="period-block">
+        <label for="periodInput" class="period-label">Period</label>
+        <input id="periodInput" type="text" value="2/1" title="Enter ratio (e.g. 3/2) or cents (e.g. 1200c)" />
+        <button id="addSecondGenBtn" type="button" title="Add Generator" class="add-gen-btn">Add Generator</button>
+        </div>
+        <div class="gen-group" id="generator1-wrap">
     <label for="generatorInput">Generator</label>
     <input id="generatorInput" type="text" value="3/2" title="Enter ratio (e.g. 5/4) or cents (e.g. 702c)" />
     <input id="generatorSlider" class="generator-slider" type="range" min="0" max="1200" step="0.001" value="701.955" title="Generator within period (moves sets generator in cents)" />
@@ -27,9 +32,8 @@
   <input id="steps" type="number" value="8" min="0" step="1" title="Max generator step index (0 = unison only)" />
       <input id="generatorRoot" type="number" value="0" min="0" step="1" title="Up/Down position (root index)" />
     </div>
-  </div>
-      <button id="addSecondGenBtn" type="button" title="Add or remove a second generator">+ 2nd Gen</button>
-      <div class="gen-group" id="gen2-wrap" style="display:none">
+        </div>
+        <div class="gen-group" id="gen2-wrap" style="display:none">
         <label for="generator2Input">Generator 2</label>
         <input id="generator2Input" type="text" value="5/4" title="Second generator ratio or cents" />
         <input id="generator2Slider" class="generator-slider" type="range" min="0" max="1200" step="0.001" value="386.314" title="Second generator within period (cents)" />
@@ -37,10 +41,9 @@
           <input id="steps2" type="number" value="8" min="0" step="1" title="Max generator 2 step index (0 = unison only)" />
           <input id="generator2Root" type="number" value="0" min="0" step="1" title="Root index for generator 2" />
         </div>
+        </div>
       </div>
-      <div class="sep"></div>
-  <!-- Steps input moved inside generator1-wrap along with root position -->
-      <div class="sep"></div>
+      </div>
     </div>
     <div id="right-top-panel" class="side-panel" aria-label="Performance Controls">
       <div class="panel-section panel-volume">

@@ -1,5 +1,6 @@
 # Multi-Generator System Revamp Plan
-Date: 2025-08-21
+Date: 2025-08-21  
+Updated: 2025-08-23
 
 ## Objective
 Replace the fixed (primary + optional second) generator model with a fully dynamic list of N generators. Each generator is user‑addable/removable and exposes three core controls:
@@ -8,6 +9,27 @@ Replace the fixed (primary + optional second) generator model with a fully dynam
 3. Orientation / Mode root (which stacked element is treated as 1/1 / 0c)
 
 This enables arbitrary multi-dimensional generator sets (foundation for advanced lattices or Wilson / generalized temperaments) while keeping UI consistent.
+
+---
+## Current Implementation Status (2025-08-23)
+| Aspect | Plan Target | Current Code Status | Notes |
+|--------|-------------|---------------------|-------|
+| Data model | Dynamic `GeneratorConfig[]` | Fixed primary + optional secondary | Needs new state container & IDs |
+| Per-generator root | `rootIndex` per generator | Two: primaryRootIndex / secondaryRootIndex | Generalize rotation code |
+| Combination algorithm | Cartesian sum (cap) / progressive | Two independent stacks unioned | No cross-sums yet |
+| Dedupe | Epsilon after wrap (all tones) | 0.5c merge for 2 stacks | Implement general bucket |
+| Explosion safeguards | Estimate + cap + warning | None | Add estimateComboCount + UI alert |
+| Tone IDs | Vector-based stable | `g1-k` / `g2-k` | Introduce indexVector IDs |
+| Events | `mg/update`, generator/* | Only `scale/update` | Emit both during transition |
+| UI | Generator cards list | Single + toggle second | Build generatorsUI module |
+| Sliders | Per-card slider | One or two sliders | Reuse generalized logic |
+| Persistence | URL / localStorage (optional) | None | Defer |
+| Ratio normalization | After combined sums | Two-stack rotation normalization | Define multi-gen policy |
+| Tests / parity | Automated parity harness | Manual | Add comparison script |
+| Performance guards | Combo estimate & cap | None | Add before UI launch |
+| Feature flag | Toggle multi-gen path | None | Add `#mg` or query param |
+
+Summary: Core multi-generator engine & UI not yet begun; recent modular refactors (scaleBuilder, sliders, views) simplify forthcoming integration.
 
 ---
 ## Terminology
@@ -155,12 +177,46 @@ Progressive merge idea:
 - For each additional generator i, for each existing tone and each step in generator i, create new tone; merge/dedupe immediately (shrinks growth).
 
 ---
-## Incremental Migration Strategy
-1. Introduce new generator manager module (no UI change) verifying algorithm correctness by replicating current 1 / 2 generator behavior.
-2. Replace current dual-generator logic in `rebuild()` with call to manager (behind a feature flag).
-3. Build UI for dynamic generator list (hidden behind flag initially).
-4. After stability, remove legacy second generator code & button.
-5. Update docs & plans referencing generator arrays.
+## Incremental Migration Strategy (Revised)
+
+### Phase 0 – Scaffolding
+1. Add `domain/multiGen.ts` with types (`GeneratorConfig`, `MultiGeneratorState`), `estimateComboCount` stub, and placeholder `buildMultiGeneratorCollection`.
+2. Introduce feature flag detection (`multiGenEnabled`) via URL hash (`#mg`) or query parameter.
+
+### Phase 1 – Core Algorithm & Parity
+3. Implement full Cartesian builder (with safety cap, e.g. 10k combos).
+4. Add epsilon dedupe (0.5c default) after wrap.
+5. Implement parity harness comparing legacy `buildScale` vs new builder for 1 or 2 generators; log mismatches.
+6. Emit `mg/update` (plus legacy `scale/update`) when flag enabled.
+
+### Phase 2 – Transitional Integration
+7. If flag active, use new builder fed by legacy UI (mapping existing inputs to 1–2 generator configs).
+8. Maintain legacy path when flag not set.
+
+### Phase 3 – Dynamic Generator UI
+9. Create `app/generatorsUI.ts` managing generator cards (interval input+slider, count, rootIndex, remove).
+10. Replace second generator toggle with Add Generator button; enforce at least one generator.
+11. Wire card edits to rebuild via new builder.
+
+### Phase 4 – Identity & Selection Stability
+12. Introduce vector-based IDs + `indexVector` meta; maintain mapping to legacy ids for active notes during transition.
+13. Update renderers (should work with new ids if treated opaquely; add tooltips for vector if desired).
+
+### Phase 5 – Cleanup & Deprecation
+14. Remove legacy dual-generator code (`buildScale`, second generator UI) once parity validated.
+15. Adjust event bus: deprecate reliance on legacy `Params` generator field; provide shim for any unported listeners.
+
+### Phase 6 – Enhancements & Guard Rails
+16. Add progressive merge alternative for large sets.
+17. Add combo estimate UI + warning banner; enforce hard cap.
+18. Persist state (URL/localStorage) with schema version.
+19. Generator color labels & optional ordering / drag reordering.
+
+### Phase 7 – Ratio Handling & Optimization
+20. Ratio retention: only keep ratios if all generators ratios; else omit for consistency.
+21. Micro-optimizations: cache per-generator cents arrays; incremental rebuild on single generator change.
+
+Exit Criteria: Multi-generator UI stable; parity with legacy for 1–2 generators; runtime acceptable (<100ms typical); docs updated.
 
 ---
 ## API Helpers
@@ -222,3 +278,7 @@ Reuse existing control styles. Group generator cards inside scrollable container
 
 ---
 Prepared for implementation. Update after deciding stable ID adoption timing.
+\n## Status Notes (2025-08-23)
+- No multi-generator Cartesian logic yet; only two-stack merge.
+- Rotation logic (root shifting) available for adaptation.
+- Immediate next task: scaffold `domain/multiGen.ts` (Phase 0) & feature flag.
