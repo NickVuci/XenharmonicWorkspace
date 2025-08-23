@@ -1,95 +1,64 @@
 import type { Interval } from '../core/tuning';
 import { parseInterval, intervalToCents } from '../domain/intervals';
 import { toRatio } from '../core/tuning';
-
+export interface GenSliderBinding {
+  input: HTMLInputElement;
+  slider: HTMLInputElement;
+  onCommit(): void;
+}
 export interface SliderDeps {
-  generatorSlider: HTMLInputElement;
-  generatorInput: HTMLInputElement;
-  getPeriodInterval(): Interval; // latest period interval (from lastParams or live parse)
-  commitGenerator(): void;       // triggers rebuild after generator change
-  // Optional second generator
-  generator2Slider?: HTMLInputElement;
-  generator2Input?: HTMLInputElement;
-  commitGenerator2?(): void;
+  bindings: GenSliderBinding[]; // first is primary
+  getPeriodInterval(): Interval;
 }
 
 export function initGeneratorSliders(deps: SliderDeps){
-  const { generatorSlider, generatorInput } = deps;
-  let sliderActive = false;
-  let lastSliderRebuild = 0;
-  const SLIDER_REBUILD_INTERVAL_MS = 75;
-
-  // Primary generator slider
-  generatorSlider.addEventListener('input', ()=>{
-    sliderActive = true;
-    const val = Number(generatorSlider.value);
-    generatorInput.value = val.toFixed(3)+'c';
-    const now = performance.now();
-    if(now - lastSliderRebuild >= SLIDER_REBUILD_INTERVAL_MS){
-      lastSliderRebuild = now;
-      deps.commitGenerator();
-    }
-  });
-  generatorSlider.addEventListener('pointerdown', e=>{
-    if(document.activeElement !== generatorSlider){ e.preventDefault(); generatorSlider.focus(); }
-  });
-  generatorSlider.addEventListener('change', ()=>{ sliderActive=false; deps.commitGenerator(); });
-  generatorSlider.addEventListener('pointerup', ()=>{ if(sliderActive){ sliderActive=false; deps.commitGenerator(); } });
-  generatorSlider.addEventListener('keydown', e=>{
-    if(!e.key.startsWith('Arrow')) return;
-    e.preventDefault();
-    const periodInterval = deps.getPeriodInterval();
-    const maxPeriod = intervalToCents(periodInterval);
-    let delta = 0;
-    if(e.key==='ArrowLeft') delta = -1;
-    else if(e.key==='ArrowRight') delta = 1;
-    else if(e.key==='ArrowUp') delta = 0.1;
-    else if(e.key==='ArrowDown') delta = -0.1;
-    if(delta!==0){
-      const cur = Number(generatorSlider.value);
-      const next = Math.min(Math.max(cur + delta, 0), maxPeriod);
-      const snapped = Math.round(next * 1000) / 1000;
-      const s = snapped.toFixed(3);
-      const parts = s.split('.');
-      if(parts.length===2){
-        const first = parts[1][0] || '0';
-        generatorSlider.value = parts[0]+'.'+first+'00';
-      } else {
-        generatorSlider.value = s;
-      }
-      generatorSlider.dispatchEvent(new Event('input'));
-    }
-  });
-
-  // Second generator slider (optional)
-  if(deps.generator2Slider && deps.generator2Input && deps.commitGenerator2){
-    const s2 = deps.generator2Slider; const i2 = deps.generator2Input;
-    s2.addEventListener('input', ()=>{ const val = Number(s2.value); i2.value = val.toFixed(3)+'c'; });
-    s2.addEventListener('pointerdown', e=>{ if(document.activeElement !== s2){ e.preventDefault(); s2.focus(); } });
-    const commit2 = ()=> deps.commitGenerator2 && deps.commitGenerator2();
-    s2.addEventListener('change', commit2);
-    s2.addEventListener('pointerup', commit2);
-    s2.addEventListener('keydown', e=>{
-      if(!e.key.startsWith('Arrow')) return; e.preventDefault();
-      const periodInterval = deps.getPeriodInterval();
-      const maxPeriod = intervalToCents(periodInterval);
-      let delta = 0;
-      if(e.key==='ArrowLeft') delta = -1;
-      else if(e.key==='ArrowRight') delta = 1;
-      else if(e.key==='ArrowUp') delta = 0.1;
-      else if(e.key==='ArrowDown') delta = -0.1;
-      if(delta!==0){
-        const cur = Number(s2.value);
-        const next = Math.min(Math.max(cur + delta, 0), maxPeriod);
-        const snapped = Math.round(next * 1000) / 1000;
-        const s = snapped.toFixed(3);
-        const parts = s.split('.');
-        if(parts.length===2){
-          const first = parts[1][0] || '0';
-          s2.value = parts[0]+'.'+first+'00';
-        } else { s2.value = s; }
-        s2.dispatchEvent(new Event('input'));
+  if(!deps.bindings.length) return;
+  const PRIMARY_REBUILD_THROTTLE_MS = 75;
+  const periodIntervalGetter = deps.getPeriodInterval;
+  deps.bindings.forEach((b, idx)=>{
+    let sliderActive = false;
+    let lastRebuild = 0;
+    const isPrimary = idx===0;
+    const commit = ()=> b.onCommit();
+    b.slider.addEventListener('input', ()=>{
+      sliderActive = true;
+      const val = Number(b.slider.value);
+      b.input.value = val.toFixed(3)+'c';
+      if(isPrimary){
+        const now = performance.now();
+        if(now - lastRebuild >= PRIMARY_REBUILD_THROTTLE_MS){ lastRebuild = now; commit(); }
       }
     });
-  }
+    b.slider.addEventListener('pointerdown', e=>{ if(document.activeElement !== b.slider){ e.preventDefault(); b.slider.focus(); } });
+    b.slider.addEventListener('change', ()=>{ sliderActive=false; commit(); });
+    b.slider.addEventListener('pointerup', ()=>{ if(sliderActive){ sliderActive=false; commit(); } });
+    b.slider.addEventListener('keydown', e=>{
+      if(!e.key.startsWith('Arrow')) return; e.preventDefault();
+      const maxPeriod = intervalToCents(periodIntervalGetter());
+      let delta = 0;
+      if(e.key==='ArrowLeft') delta=-1; else if(e.key==='ArrowRight') delta=1; else if(e.key==='ArrowUp') delta=0.1; else if(e.key==='ArrowDown') delta=-0.1;
+      if(delta!==0){
+        const cur = Number(b.slider.value);
+        const next = Math.min(Math.max(cur + delta, 0), maxPeriod);
+        const snapped = Math.round(next*1000)/1000; const s=snapped.toFixed(3); const parts=s.split('.');
+        if(parts.length===2){ const first=parts[1][0]||'0'; b.slider.value=parts[0]+'.'+first+'00'; } else b.slider.value=s;
+        b.slider.dispatchEvent(new Event('input'));
+      }
+    });
+    // Input field arrow micro nudges (±0.001c)
+    b.input.addEventListener('keydown', e=>{
+      if(e.key==='Enter'){ e.preventDefault(); commit(); (e.target as HTMLElement).blur(); return; }
+      if(e.key==='ArrowUp'||e.key==='ArrowDown'){
+        e.preventDefault();
+        let cents = 0; const raw=b.input.value.trim();
+        if(raw.endsWith('c')) cents = parseFloat(raw.slice(0,-1))||0; else {
+          try { const iv = parseInterval(raw, { kind:'ratio', ratio: toRatio(3n,2n) }); cents = intervalToCents(iv); } catch{}
+        }
+        cents += (e.key==='ArrowUp'?0.001:-0.001); if(cents<0) cents=0; b.input.value=cents.toFixed(3)+'c';
+        b.slider.value = cents.toFixed(3);
+        commit();
+      }
+    });
+    b.input.addEventListener('blur', commit);
+  });
 }

@@ -1,6 +1,6 @@
 import { toRatio, type Interval, type ToneCollection } from './core/tuning';
 import { parseInterval, intervalToDisplay, intervalToCents } from './domain/intervals';
-import { buildScale } from './domain/scaleBuilder';
+import { buildMultiScale } from './domain/multiScaleBuilder';
 import { createKeyboard, type KeyboardController } from './app/keyboard';
 import { createPeriodShift, type PeriodShiftController } from './app/periodShift';
 import { initGeneratorSliders } from './app/sliders';
@@ -22,12 +22,13 @@ const canvasCirc = document.querySelector<HTMLCanvasElement>('#stage-circle')!;
 const periodInput = document.querySelector<HTMLInputElement>("#periodInput")!;
 const generatorInput = document.querySelector<HTMLInputElement>("#generatorInput")!;
 const generatorSlider = document.querySelector<HTMLInputElement>("#generatorSlider")!;
-const addSecondGenBtn = document.querySelector<HTMLButtonElement>("#addSecondGenBtn")!;
-const generator2Wrap = document.querySelector<HTMLDivElement>("#gen2-wrap")!;
+const addSecondGenBtn = document.querySelector<HTMLButtonElement>("#addSecondGenBtn")!; // repurposed: adds new generator each click
+const generator2Wrap = document.querySelector<HTMLDivElement>("#gen2-wrap")!; // legacy second (id kept for backward compatibility)
 const generator2Input = document.querySelector<HTMLInputElement>("#generator2Input")!;
 const generator2Slider = document.querySelector<HTMLInputElement>("#generator2Slider")!;
 const steps2 = document.querySelector<HTMLInputElement>("#steps2")!;
 const generator2Root = document.querySelector<HTMLInputElement>("#generator2Root")!;
+const extraGeneratorsWrap = document.querySelector<HTMLDivElement>("#extra-generators")!;
 const steps = document.querySelector<HTMLInputElement>("#steps")!;
 const generatorRoot = document.querySelector<HTMLInputElement>("#generatorRoot")!;
 const refHz = document.querySelector<HTMLInputElement>("#refHz")!;
@@ -38,7 +39,18 @@ const paSel = document.querySelector<HTMLElement>('#pa-selection');
 // Period summary removed (redundant with header shift indicator)
 const paTable = document.querySelector<HTMLTableElement>('#pa-table');
 const elPeriodShift = document.querySelector<HTMLElement>('#periodShiftIndicator')!;
+// Extend params to generic list later; keep backward shape for now
 let lastParams: { periodInterval: Interval; generatorInterval: Interval; generator2Interval?: Interval } | null = null;
+// Track dynamic generators (beyond legacy #2) for future multi-gen expansion
+interface DynamicGen {
+  index: number; // starting at 3 for display
+  wrap: HTMLDivElement;
+  input: HTMLInputElement;
+  slider: HTMLInputElement;
+  steps: HTMLInputElement;
+  root: HTMLInputElement;
+}
+const dynamicGenerators: DynamicGen[] = [];
 
 let coll: ToneCollection | null = null;
 // Views controller (line / circle)
@@ -58,10 +70,15 @@ function getParams(){
   const genI = parseInterval(generatorInput.value, { kind:'ratio', ratio: toRatio(3n,2n) });
   const hasSecond = generator2Wrap.style.display !== 'none';
   const gen2I = hasSecond ? parseInterval(generator2Input.value, genI) : undefined;
+  const extraIntervals = dynamicGenerators.map(dg=>{
+    const raw = dg.input.value.trim(); if(!raw) return null;
+    try { return parseInterval(raw, genI); } catch { return null; }
+  }).filter(Boolean) as Interval[];
   const P = {
     periodInterval: periodI,
     generatorInterval: genI,
     generator2Interval: gen2I,
+    dynamicIntervals: extraIntervals,
     periodCents: periodI.kind==='ratio' ? ( // convert for display convenience
       1200 * (Math.log(Number(periodI.ratio.n)) - Math.log(Number(periodI.ratio.d))) / Math.log(2)
     ) : periodI.cents,
@@ -69,6 +86,7 @@ function getParams(){
   generator: genI,
   steps: Math.max(0, Number(steps.value||0)), // max index (0 => only unison)
   steps2: hasSecond ? Math.max(0, Number(steps2.value||0)) : undefined,
+    dynamicSteps: dynamicGenerators.map(dg=> Math.max(0, Number(dg.steps.value)||0)),
   includeUnison: true,
     refHz: Number(refHz.value||392),
   };
@@ -81,6 +99,8 @@ function getParams(){
   generatorSlider.max = P.periodCents.toString();
   generatorSlider.value = genC.toFixed(3);
   if(gen2I){ const g2C = ((intervalToCents(gen2I) % P.periodCents)+P.periodCents)%P.periodCents; generator2Slider.max=P.periodCents.toString(); generator2Slider.value=g2C.toFixed(3); }
+  // Sync any dynamic generator sliders to new period (placeholder; real interval parsing later)
+  for(const dg of dynamicGenerators){ dg.slider.max = P.periodCents.toString(); }
   // Clamp root index within steps
   const maxRoot = Math.max(0, P.steps); // can choose any generated index up to max
   generatorRoot.max = String(maxRoot);
@@ -96,6 +116,13 @@ function getParams(){
     if(!isFinite(root2Val) || root2Val < 0) root2Val = 0;
     if(root2Val > maxRoot2) root2Val = maxRoot2;
     generator2Root.value = String(root2Val);
+  }
+  // Clamp dynamic generator roots (future logic parallels above)
+  for(const dg of dynamicGenerators){
+    const maxSteps = Math.max(0, Number(dg.steps.value)||0);
+    dg.root.max = String(maxSteps);
+    let rv = Number(dg.root.value);
+    if(!isFinite(rv) || rv < 0) rv = 0; if(rv > maxSteps) rv = maxSteps; dg.root.value = String(rv);
   }
   // slider readout removed; value reflected only in input box now
   return P;
@@ -125,18 +152,33 @@ function updateActiveRowHighlights(_coll: ToneCollection | null){ if(!paTable) r
 [steps, refHz, generatorRoot, generator2Root].forEach(el => el.addEventListener('input', rebuild));
 // steps2 (secondary steps) listener only when visible
 steps2.addEventListener('input', ()=>{ if(generator2Wrap.style.display !== 'none') rebuild(); });
+// Dynamic steps listeners
+function attachDynamicListeners(dg: DynamicGen){
+  dg.steps.addEventListener('input', rebuild);
+  dg.root.addEventListener('input', rebuild);
+  dg.input.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); rebuild(); (e.target as HTMLElement).blur(); } if(e.key==='ArrowUp'||e.key==='ArrowDown'){ e.preventDefault(); let cents = 0; const val = dg.input.value.trim(); if(val.endsWith('c')){ cents = parseFloat(val.slice(0,-1))||0; } else { /* future: parseInterval for ratio */ } cents += (e.key==='ArrowUp'?0.001:-0.001); if(cents<0) cents=0; dg.input.value = cents.toFixed(3)+'c'; rebuild(); } });
+  dg.input.addEventListener('blur', rebuild);
+  dg.slider.addEventListener('input', ()=>{ const v = parseFloat(dg.slider.value)||0; dg.input.value = v.toFixed(3)+'c'; /* commit */ });
+  dg.slider.addEventListener('change', rebuild);
+}
 function commitPeriod(){ rebuild(); }
 function commitGenerator(){ rebuild(); }
-// Initialize generator sliders (primary + optional second)
-initGeneratorSliders({
-  generatorSlider,
-  generatorInput,
-  generator2Slider,
-  generator2Input,
-  getPeriodInterval: ()=> lastParams?.periodInterval || parseInterval(periodInput.value, { kind:'ratio', ratio: toRatio(2n,1n) }),
-  commitGenerator: commitGenerator,
-  commitGenerator2: ()=> rebuild(),
-});
+function refreshSliderBindings(){
+  const bindings = [
+    { input: generatorInput, slider: generatorSlider, onCommit: ()=> commitGenerator() },
+  ];
+  if(generator2Wrap.style.display !== 'none'){
+    bindings.push({ input: generator2Input, slider: generator2Slider, onCommit: ()=> rebuild() });
+  }
+  dynamicGenerators.forEach(dg=>{
+    bindings.push({ input: dg.input, slider: dg.slider, onCommit: ()=> rebuild() });
+  });
+  initGeneratorSliders({
+    bindings,
+    getPeriodInterval: ()=> lastParams?.periodInterval || parseInterval(periodInput.value, { kind:'ratio', ratio: toRatio(2n,1n) })
+  });
+}
+refreshSliderBindings();
 periodInput.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); commitPeriod(); (e.target as HTMLElement).blur(); } });
 generatorInput.addEventListener('keydown', e=>{
   if(e.key==='Enter'){
@@ -166,17 +208,14 @@ volumeSlider.addEventListener('change', async ()=>{ /* ensure ctx resumed after 
 
 function rebuild(){
   const P = getParams();
-  const { coll: newColl, lastParams: lp } = buildScale({
-    periodInterval: P.periodInterval,
-    generatorInterval: P.generatorInterval,
-    generator2Interval: P.generator2Interval,
-    steps: P.steps,
-    steps2: P.steps2,
-    includeUnison: P.includeUnison,
-    refHz: P.refHz,
-    primaryRootIndex: Number(generatorRoot.value) || 0,
-    secondaryRootIndex: Number(generator2Root.value) || 0,
-  });
+  let newColl: ToneCollection; let lp: any;
+  const gens = [
+    { interval: P.generatorInterval, steps: P.steps, rootIndex: Number(generatorRoot.value)||0, includeUnison: true, idPrefix:'g1' },
+  ];
+  if(P.generator2Interval){ gens.push({ interval: P.generator2Interval, steps: P.steps2 ?? P.steps, rootIndex: Number(generator2Root.value)||0, includeUnison: false, idPrefix:'g2' }); }
+  P.dynamicIntervals.forEach((iv: Interval, i: number)=>{ gens.push({ interval: iv, steps: P.dynamicSteps[i] ?? P.steps, rootIndex: 0, includeUnison: false, idPrefix: 'g'+(i+3) }); });
+  const r = buildMultiScale({ periodInterval: P.periodInterval, generators: gens, refHz: P.refHz });
+  newColl = r.coll; lp = r.lastParams;
   coll = newColl;
   lastParams = lp;
   emit('scale/update', { coll, params: P });
@@ -202,17 +241,33 @@ function rebuild(){
 
 // --- Second generator UI events ---
 addSecondGenBtn.addEventListener('click', ()=>{
-  const showing = generator2Wrap.style.display !== 'none';
-  if(showing){
-    generator2Wrap.style.display='none';
-    addSecondGenBtn.classList.remove('active');
-  } else {
+  // First click reveals legacy second generator if hidden
+  if(generator2Wrap.style.display === 'none'){
     generator2Wrap.style.display='flex';
     addSecondGenBtn.classList.add('active');
+  refreshSliderBindings();
+    rebuild();
+    return;
   }
+  // Subsequent clicks add dynamic generators (3+)
+  const idx = dynamicGenerators.length + 3; // display index
+  const wrap = document.createElement('div'); wrap.className='gen-group';
+  const label = document.createElement('label'); label.textContent = `Generator ${idx}`; label.htmlFor = `generator${idx}Input`;
+  const input = document.createElement('input'); input.type='text'; input.id=`generator${idx}Input`; input.value=''; input.title=`Generator ${idx} ratio or cents`;
+  const slider = document.createElement('input'); slider.type='range'; slider.min='0'; slider.max=generatorSlider.max; slider.step='0.001'; slider.value='0.000'; slider.className='generator-slider'; slider.title=`Generator ${idx} within period (cents)`;
+  const sub = document.createElement('div'); sub.className='gen-subrow';
+  const stepsInp = document.createElement('input'); stepsInp.type='number'; stepsInp.value='0'; stepsInp.min='0'; stepsInp.step='1'; stepsInp.title=`Max generator ${idx} step index`;
+  const rootInp = document.createElement('input'); rootInp.type='number'; rootInp.value='0'; rootInp.min='0'; rootInp.step='1'; rootInp.title=`Root index for generator ${idx}`;
+  sub.appendChild(stepsInp); sub.appendChild(rootInp);
+  wrap.appendChild(label); wrap.appendChild(input); wrap.appendChild(slider); wrap.appendChild(sub);
+  extraGeneratorsWrap.appendChild(wrap);
+  const dg: DynamicGen = { index: idx, wrap, input, slider, steps: stepsInp, root: rootInp };
+  dynamicGenerators.push(dg);
+  attachDynamicListeners(dg);
+  refreshSliderBindings();
   rebuild();
 });
-generator2Input.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); rebuild(); (e.target as HTMLElement).blur(); } });
+generator2Input.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); rebuild(); (e.target as HTMLElement).blur(); } if(e.key==='ArrowUp'||e.key==='ArrowDown'){ e.preventDefault(); let cents = 0; const val = generator2Input.value.trim(); if(val.endsWith('c')){ cents = parseFloat(val.slice(0,-1))||0; } else { const curI = parseInterval(generator2Input.value, parseInterval(generatorInput.value,{ kind:'ratio', ratio: toRatio(3n,2n)})); cents = intervalToCents(curI); } cents += (e.key==='ArrowUp'?0.001:-0.001); if(cents<0) cents=0; generator2Input.value = cents.toFixed(3)+'c'; rebuild(); } });
 generator2Input.addEventListener('blur', ()=> rebuild());
 
 (async function main(){

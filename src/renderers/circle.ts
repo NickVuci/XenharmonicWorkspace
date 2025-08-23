@@ -56,7 +56,17 @@ export function mountCircle(canvas: HTMLCanvasElement){
       if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
     }
     ctx.stroke();
-    const r=7; const grad = ctx.createLinearGradient(0,0,0,h); grad.addColorStop(0,'#7aa2ff'); grad.addColorStop(1,'#7fff9a');
+    const r=7;
+    const genColors = [
+      { base:'#7aa2ff', stroke:'#243b7a', halo:'rgba(122,162,255,0.12)', label:'#cfe0ff' },
+      { base:'#ffb37a', stroke:'#7a4b24', halo:'rgba(255,170,122,0.12)', label:'#ffe7cf' },
+      { base:'#b07aff', stroke:'#422b7a', halo:'rgba(176,122,255,0.12)', label:'#e7d4ff' },
+      { base:'#54e6c1', stroke:'#2b6b7a', halo:'rgba(84,230,193,0.12)', label:'#d4fff2' },
+      { base:'#ff91c6', stroke:'#7a2b5a', halo:'rgba(255,145,198,0.12)', label:'#ffdcee' },
+      { base:'#a6ff7a', stroke:'#4a7a2b', halo:'rgba(166,255,122,0.12)', label:'#ecffd9' },
+      { base:'#7ad1ff', stroke:'#24527a', halo:'rgba(122,209,255,0.12)', label:'#d6f2ff' },
+      { base:'#ffd37a', stroke:'#7a6124', halo:'rgba(255,211,122,0.12)', label:'#fff1d6' }
+    ];
   const prefixes = new Set(coll.tones.map(t=> t.id.split('-')[0]));
   const multiGen = prefixes.size > 1;
   let unisonTone: Tone | undefined = coll.tones.find(t=> t.index===0);
@@ -76,13 +86,11 @@ export function mountCircle(canvas: HTMLCanvasElement){
     const isUnison = stepRaw === 0;
     const label = isUnison ? '0' : (multiGen ? `${genNum}-${stepRaw}` : String(stepRaw));
     const isPrimary = isUnison || genNum===1;
-    ctx.beginPath(); ctx.arc(x,y,r*2.2,0,Math.PI*2); ctx.fillStyle = isPrimary ? 'rgba(122,162,255,0.08)' : 'rgba(255,170,122,0.08)'; ctx.fill();
-    ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2);
-    if(isPrimary){ ctx.fillStyle=grad; ctx.strokeStyle='#243b7a'; }
-    else { const grad2 = ctx.createLinearGradient(0,0,0,h); grad2.addColorStop(0,'#ffb37a'); grad2.addColorStop(1,'#ffde7f'); ctx.fillStyle=grad2; ctx.strokeStyle='#7a4b24'; }
-    ctx.fill(); ctx.lineWidth=1.5; ctx.stroke();
+  const palette = genColors[(genNum-1) % genColors.length];
+  ctx.beginPath(); ctx.arc(x,y,r*2.2,0,Math.PI*2); ctx.fillStyle=palette.halo; ctx.fill();
+  ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle=palette.base; ctx.strokeStyle=palette.stroke; ctx.fill(); ctx.lineWidth=1.5; ctx.stroke();
   const labelRad = rad - 16; const lx=cx+Math.cos(a)*labelRad, ly=cy+Math.sin(a)*labelRad;
-    ctx.fillStyle=isPrimary?'#cfe0ff':'#ffe7cf'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='12px system-ui, sans-serif';
+  ctx.fillStyle=palette.label; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='12px system-ui, sans-serif';
     ctx.fillText(label, lx, ly);
     dotGeom.push({ x, y, r:r+2, tone });
   }

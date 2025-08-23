@@ -45,6 +45,9 @@ header h1 { font-size: 16px; font-weight: 600; margin: 0 8px 0 0; color: var(--i
 /* Center generator group labels above inputs */
 .controls .gen-group { align-items:center; margin-top:2px; }
 .controls .gen-group label { text-align:center; width:100%; }
+/* Dynamic extra generators container */
+.controls .extra-generators { display:flex; flex-direction:row; gap:14px; align-items:flex-start; }
+.controls .extra-generators .gen-group { align-items:center; }
 /* Center labels in right side panel sections */
 .side-panel .panel-section > label { text-align:center; }
 .seg { display:inline-flex; gap:12px; align-items:center; padding: 6px 12px; border:1px solid #273a75; border-radius: 10px; }

@@ -1,0 +1,95 @@
+import { stackGenerator, type Interval, type ToneCollection, ratioDiv, ratioMul, ratioCompare, type Tone } from '../core/tuning';
+
+export interface MultiGenSpec {
+  interval: Interval;
+  steps: number;
+  rootIndex: number; // rotation index
+  includeUnison: boolean; // only true for first
+  idPrefix: string; // g1, g2, g3 ...
+}
+
+export interface MultiBuildParams {
+  periodInterval: Interval;
+  generators: MultiGenSpec[]; // first is primary
+  refHz: number;
+  mergeToleranceCents?: number; // default 0.5
+}
+
+export interface MultiBuildResult {
+  coll: ToneCollection;
+  lastParams: { periodInterval: Interval; generatorInterval: Interval; generator2Interval?: Interval };
+}
+
+/** Generalized multi-generator scale builder (collapsed rotation semantics). */
+export function buildMultiScale(p: MultiBuildParams): MultiBuildResult {
+  if(p.generators.length === 0) throw new Error('No generators provided');
+  const ref = { refHz: p.refHz, refNoteCents: 0 };
+  const stacks: ToneCollection[] = [];
+  for(const g of p.generators){
+    const coll = stackGenerator(p.periodInterval, g.interval, { steps: g.steps, includeUnison: g.includeUnison }, ref, g.idPrefix);
+    if(g.rootIndex > 0 && g.rootIndex <= g.steps){
+      rotateCollection(coll, g.rootIndex, p, g.idPrefix);
+    }
+    stacks.push(coll);
+  }
+  // Merge all stacks with tolerance
+  const tol = p.mergeToleranceCents ?? 0.5;
+  let merged = stacks[0];
+  for(let i=1;i<stacks.length;i++){
+    merged = mergeCollections(merged, stacks[i], tol);
+  }
+  // Normalize ratios using primary root
+  const primaryRootId = p.generators[0].idPrefix + '-0';
+  const rootTone = merged.tones.find(t=> t.id===primaryRootId) || merged.tones[0];
+  normalizeRatios(merged, rootTone, p.periodInterval);
+  const lastParams = { periodInterval: p.periodInterval, generatorInterval: p.generators[0].interval, generator2Interval: p.generators[1]?.interval };
+  return { coll: merged, lastParams };
+}
+
+function rotateCollection(coll: ToneCollection, rootIdx: number, p: MultiBuildParams, prefix: string){
+  const targetId = prefix + '-' + rootIdx;
+  const rootTone = coll.tones.find(t=> t.id === targetId);
+  if(!rootTone) return;
+  const rootAbs = rootTone.cents;
+  for(const t of coll.tones){
+    const rel = t.cents - rootAbs;
+    const wrapped = ((rel % coll.periodCents) + coll.periodCents) % coll.periodCents;
+    t.cents = rel;
+    t.posCents = wrapped;
+    t.freqHz = p.refHz * Math.pow(2, wrapped/1200);
+  }
+  rootTone.cents = 0; rootTone.posCents = 0; rootTone.freqHz = p.refHz;
+  coll.tones.sort((a,b)=> a.posCents - b.posCents);
+}
+
+function normalizeRatios(coll: ToneCollection, rootTone: Tone, periodInterval: Interval){
+  if(!rootTone.ratio){ for(const t of coll.tones) delete (t as any).ratio; return; }
+  const rootR = rootTone.ratio;
+  const one = { n:1n, d:1n } as const;
+  const periodR = periodInterval.kind==='ratio' ? periodInterval.ratio : undefined;
+  for(const t of coll.tones){
+    if(t===rootTone){ t.ratio = one; continue; }
+    if(!t.ratio){ delete (t as any).ratio; continue; }
+    try {
+      let r = ratioDiv(t.ratio, rootR);
+      if(periodR){
+        while(ratioCompare(r, periodR) >= 0) r = ratioDiv(r, periodR);
+        while(ratioCompare(r, one) < 0) r = ratioMul(r, periodR);
+      } else {
+        if(r.n * 1n < r.d * 1n) r = ratioDiv(one as any, r);
+      }
+      t.ratio = r;
+    } catch { delete (t as any).ratio; }
+  }
+}
+
+function mergeCollections(a: ToneCollection, b: ToneCollection, tol: number): ToneCollection {
+  const merged: ToneCollection = { periodCents: a.periodCents, tones: [] };
+  const pushUnique = (tones: ToneCollection['tones'])=>{
+    for(const t of tones){ if(!merged.tones.some(x=> Math.abs(x.posCents - t.posCents) < tol)) merged.tones.push(t); }
+  };
+  pushUnique(a.tones);
+  pushUnique(b.tones.map(t=> ({ ...t })));
+  merged.tones.sort((x,y)=> x.posCents - y.posCents);
+  return merged;
+}
