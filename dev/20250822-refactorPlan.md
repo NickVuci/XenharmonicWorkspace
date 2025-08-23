@@ -10,29 +10,63 @@ Goal: Reduce `src/index.ts` surface area, separate pure domain logic (tuning + s
 - No central app state model; mutable globals sprinkled throughout.
 
 ---
-## Completed / Proposed First Extraction (Slice 1)
-(Already outlined; ready to implement as first PR.)
+## Progress Snapshot (2025-08-23)
+Status Legend: ✅ done, 🚧 in progress / partial, ⏳ not started, ❓ open question
 
-1. `intervals.ts`
-   - `parseInterval`, `intervalToDisplay`, `intervalToCents` (pure helpers).
-2. `scaleBuilder.ts`
-   - `buildScale` (calls `stackGenerator`), rotation/root handling, merging secondary generator, helper clamps.
-3. `keyboard.ts`
-   - Encapsulate keyboard event listeners, sustain/panic, octave (period) shifting.
-4. `views.ts`
-   - Encapsulate circle/line mount/unmount logic (returns a function to update on state change).
-5. `index.ts`
-   - Reduced to: DOM element acquisition, constructing modules, orchestrating rebuild, pitch analysis integration.
-6. Introduce `AppState` object for `coll`, `lastParams`, and module handles (keyboard).
-7. Keep behavior identical (no visual or event contract changes) – allows regression test by comparing bundle size & manual UI smoke.
+### Slice 1 (Initial Extraction)
+1. `intervals.ts` – ✅ implemented (`parseInterval`, `intervalToDisplay`, `intervalToCents`).
+2. `scaleBuilder.ts` – ✅ implemented (`buildScale` with rotation + merge + ratio normalization).
+3. `keyboard.ts` – ✅ implemented (sustain, panic, key mapping) – period shift later moved out.
+4. `views.ts` – ⏳ not started (mount/unmount still inline in `index.ts`).
+5. `index.ts` reduction – ✅ significantly reduced (delegated scale build, keyboard, sliders, period shift).
+6. `AppState` object/store – ⏳ not started (globals still present; planned for store wave).
+7. Behavior parity – ✅ manual smoke: build succeeds, UI unchanged.
+
+### Wave 2 (Interaction & UI Hygiene)
+- `sliders.ts` – ✅ implemented (primary + secondary generator throttling & keyboard step logic).
+- `secondGeneratorUI.ts` – ⏳ not started (toggle & root parity logic still inline).
+- `pitchAnalysisUI.ts` – ⏳ not started (table rendering still in `pitchAnalysis.ts`).
+- `periodShift.ts` – ✅ implemented (central shift state + retune + indicator).
+
+### Wave 3 (Audio & Playback)
+- `audio/engine.ts` – ⏳ not started.
+- `audio/volume.ts` – ⏳ not started (volume slider still inline in `index.ts`).
+
+### Wave 4 (State & Bus Evolution)
+- Store abstraction – ⏳ not started.
+
+### Wave 5 (Testing & Tooling)
+- Vitest/Jest setup – ⏳ not started.
+- Snapshot / unit tests – ⏳ not started.
+- ESLint / Prettier – ⏳ not started.
+
+### Additional Extracted Beyond Original Order
+- `periodShift.ts` (originally listed for Wave 2) – pulled forward & completed.
+
+### Technical Debt / Follow-ups
+- Remove now-unused imports in `index.ts` (ratio helpers no longer needed there).
+- Consider merging mount/unmount into future `views.ts` with diff-safe API.
+- Document merge tolerance (0.5c) in `scaleBuilder.ts` and make configurable later.
+
+---
+## (Original) Completed / Proposed First Extraction (Slice 1)
+(Updated to reflect actual status; see progress snapshot above.)
+
+1. `intervals.ts` – ✅
+2. `scaleBuilder.ts` – ✅
+3. `keyboard.ts` – ✅ (period shifting responsibility extracted subsequently)
+4. `views.ts` – ⏳
+5. `index.ts` reduction – ✅
+6. `AppState` – ⏳ (deferred to store wave)
+7. Parity guarantee – ✅
 
 ---
 ## Next Extraction Waves
 ### Wave 2 (Interaction & UI Hygiene)
-- `sliders.ts`: Throttle logic, pointer/keyboard step adjustments; expose callbacks (`onGeneratorChange` etc.).
-- `secondGeneratorUI.ts`: Toggle show/hide 2nd generator, root parity constraints.
-- `pitchAnalysisUI.ts`: Table render + Hz update, selection summary.
-- `periodShift.ts`: Wrap `periodMultiplier` + UI indicator update; centralize arrow key & UI sync (removes duplicate code between keyboard & views).
+- `sliders.ts`: ✅ done.
+- `secondGeneratorUI.ts`: ⏳ pending.
+- `pitchAnalysisUI.ts`: ⏳ pending.
+- `periodShift.ts`: ✅ done.
 
 ### Wave 3 (Audio & Playback Cohesion)
 - `audio/engine.ts`: Panic, noteOn/noteOff dispatch bridging bus events to WebAudio nodes.
@@ -113,19 +147,20 @@ dev/
 - Avoid re-export barrels until structure stabilizes.
 
 ---
-## Immediate Action Items
-1. Implement Slice 1 extractions exactly as specified (PR 1).
-2. Add small Vitest config + tests for `intervals` + `buildScale` (PR 2).
-3. Extract slider + second generator UI (PR 3).
-4. Introduce `periodShift.ts` and remove direct window state coupling (PR 4).
-5. Evaluate store abstraction need (PR 5, optional).
+## Immediate Action Items (Updated)
+1. Extract `views.ts` (mount/unmount + emit on change) – keep API minimal.
+2. Extract `secondGeneratorUI.ts` (toggle + root clamps) removing inline code in `index.ts`.
+3. Extract `pitchAnalysisUI.ts` or decide to keep `pitchAnalysis.ts` as-is but wrap with dependency injection – choose approach.
+4. Introduce Vitest config + initial tests for `intervals` + `buildScale` + rotation edge cases.
+5. Plan `state.ts` lightweight store (or skip if bus remains sufficient) – decide before audio engine extraction.
+6. Optional cleanup: prune unused imports & annotate `scaleBuilder` with merge tolerance TODO.
 
 ---
-## Acceptance Criteria for Slice 1
-- Bundle builds successfully (`npm run build`).
-- No console errors; UI renders and functions identically.
-- File `index.ts` shrinks by ≥30% LOC (approx baseline before extraction).
-- Spiral behavior unchanged (verify with mixed period/generator types).
+## Acceptance Criteria for Slice 1 (Met)
+✅ Bundle builds successfully (`npm run build`).
+✅ No console errors observed (manual run).
+✅ `index.ts` LOC reduced >30% (multiple modules extracted: intervals, scaleBuilder, keyboard, sliders, periodShift).
+✅ Spiral behavior preserved (rotation & mixed ratio/cents logic unaffected by refactor).
 
 ---
 ## Open Questions

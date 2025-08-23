@@ -1,12 +1,14 @@
 import { toRatio, ratioDiv, ratioMul, ratioCompare, type Interval, type ToneCollection, stackGenerator, type Tone } from './core/tuning';
 import { parseInterval, intervalToDisplay, intervalToCents } from './domain/intervals';
 import { buildScale } from './domain/scaleBuilder';
+import { createKeyboard, type KeyboardController } from './app/keyboard';
+import { createPeriodShift, type PeriodShiftController } from './app/periodShift';
+import { initGeneratorSliders } from './app/sliders';
 import { approxRatioFromCents, flushApproxRatioCache, approxRatioStats, attachApproxRatioDebugToWindow } from './ratioApprox';
 import { renderPitchTable as paRenderTable, updatePitchTableHz as paUpdateHz, renderSelectionSummary as paRenderSelection, highlightActive } from './pitchAnalysis';
 import { emit, on } from './bus';
 import { initToneIfAvailable, attachAudio, panicAllNotes } from './audio';
-import { mountLine } from './renderers/line';
-import { mountCircle } from './renderers/circle';
+import { createViews, type ViewsController } from './app/views';
 
 // ---- DOM refs ----
 const chkLine   = document.querySelector<HTMLInputElement>('#view-line')!;
@@ -30,7 +32,6 @@ const generatorRoot = document.querySelector<HTMLInputElement>("#generatorRoot")
 const refHz = document.querySelector<HTMLInputElement>("#refHz")!;
 const volumeSlider = document.querySelector<HTMLInputElement>("#volume")!;
 
-// Legacy KV panel removed
 // Pitch Analysis panel elements
 const paSel = document.querySelector<HTMLElement>('#pa-selection');
 // Period summary removed (redundant with header shift indicator)
@@ -39,104 +40,17 @@ const elPeriodShift = document.querySelector<HTMLElement>('#periodShiftIndicator
 let lastParams: { periodInterval: Interval; generatorInterval: Interval; generator2Interval?: Interval } | null = null;
 
 let coll: ToneCollection | null = null;
-let unmountLine: (()=>void) | null = null;
-let unmountCircle: (()=>void) | null = null;
+// Views controller (line / circle)
+let views: ViewsController | null = null;
 // Track active (sounding) notes by stable tone id
 const activeIds = new Set<string>();
 
-// --- Keyboard Controls ---
-// Keyboard mapping order (bottom row first): z x c v b n m , . / then home row, then top row.
-// Period point (synthetic) occupies the index immediately after the last scale tone.
-const keySequence = 'zxcvbnm,./asdfghjkl;qwertyuiop[]';
-const keyToIndex: Record<string, number> = {}; keySequence.split('').forEach((k,i)=> keyToIndex[k]=i);
-const downKeys = new Set<string>();
-let octaveShift = 0; // number of periods transposed (uses current period cents)
-(window as any).periodShift = octaveShift;
-let sustainPedal = false; // Shift key acts as pedal
-// Track which scale index each keyboard key currently holds sounding
-const keyActiveIndex = new Map<string, string>();
-// Track mouse notes being held only by sustain (not by keyboard)
-(window as any).__pedalMouseIds ||= new Set<string>();
-
-function panic(){
-  // Emit noteOff for all active ids so renderers clear highlights
-  for (const id of [...activeIds]) emit('tone/noteOff', { id });
-  activeIds.clear();
-  keyActiveIndex.clear();
-  downKeys.clear();
-  sustainPedal = false;
-  (window as any).sustainPedal = sustainPedal;
-  panicAllNotes();
-  renderSelectionSummary(activeIds, coll);
-}
-
-function periodMultiplier(){ if(!coll) return 1; return Math.pow(2, (octaveShift * coll.periodCents)/1200); }
-function updatePeriodShiftUI(){ const mult = periodMultiplier(); elPeriodShift.textContent = `${octaveShift} (×${mult.toFixed(3)})`; }
-function noteOnFromKey(k: string){
-  if(!coll) return; if(!(k in keyToIndex)) return;
-  const pos = keyToIndex[k];
-  if(pos < coll.tones.length){
-    const tone = coll.tones[pos]; if(!tone) return;
-    emit('tone/select', { id: tone.id });
-    emit('tone/noteOn', { id: tone.id, freqHz: tone.freqHz * periodMultiplier() });
-    keyActiveIndex.set(k, tone.id);
-  } else if (pos === coll.tones.length){
-    // Synthetic period tone (next after last scale tone)
-  const rootTone = coll.tones.find(t=> Math.abs(t.posCents) < 1e-6) || coll.tones.find(t=> t.index===0) || coll.tones[0];
-  if(!rootTone) return;
-  const periodFreq = rootTone.freqHz * Math.pow(2, coll.periodCents/1200);
-    emit('tone/select', { id: 'period' });
-    emit('tone/noteOn', { id: 'period', freqHz: periodFreq * periodMultiplier() });
-    keyActiveIndex.set(k, 'period');
-  }
-}
-function noteOffFromKey(k: string){
-  if(!coll) return; if(!(k in keyToIndex)) return;
-  const pos = keyToIndex[k];
-  if(pos < coll.tones.length){
-    const tone = coll.tones[pos]; if(!tone) return; emit('tone/noteOff', { id: tone.id }); keyActiveIndex.delete(k);
-  } else if (pos === coll.tones.length){
-    emit('tone/noteOff', { id: 'period' }); keyActiveIndex.delete(k);
-  }
-}
-
-window.addEventListener('keydown', e => {
-  const k = e.key;
-  // Disable period displacement while ANY input or range has focus
-  const active = document.activeElement as HTMLElement | null;
-  const disallow = active && (active.tagName === 'INPUT' || active.tagName==='SELECT' || active.getAttribute('contenteditable')==='true');
-  if (disallow && (k === 'ArrowUp' || k === 'ArrowDown')) return; // prevent octaveShift changes
-  // Panic (` or ~ key - typically ` key code is '`')
-  if (k === '`'){ panic(); return; }
-  if (k === 'Shift'){ sustainPedal = true; (window as any).sustainPedal = sustainPedal; return; }
-  (window as any).sustainPedal = sustainPedal; // keep window state in sync
-  if (k === 'ArrowUp'){ octaveShift += 1; (window as any).periodShift = octaveShift; updatePeriodShiftUI(); return; }
-  if (k === 'ArrowDown'){ octaveShift -= 1; (window as any).periodShift = octaveShift; updatePeriodShiftUI(); return; }
-  const low = k.toLowerCase();
-  if(!(low in keyToIndex)) return;
-  if(downKeys.has(low)) return; // ignore repeats
-  downKeys.add(low);
-  noteOnFromKey(low);
-});
-window.addEventListener('keyup', e => {
-  const k = e.key;
-  if (k === 'Shift'){ sustainPedal = false; (window as any).sustainPedal = sustainPedal;
-    // Release any notes whose keyboard key is no longer physically held
-    for (const [key, id] of [...keyActiveIndex.entries()]){
-      if (!downKeys.has(key)){
-        emit('tone/noteOff', { id });
-        keyActiveIndex.delete(key);
-      }
-    }
-    const pedalMouse: Set<string> = (window as any).__pedalMouseIds;
-    for (const id of [...pedalMouse]){ emit('tone/noteOff', { id }); pedalMouse.delete(id); }
-    renderSelectionSummary(activeIds, coll);
-    return; }
-  const low = k.toLowerCase();
-  if(!downKeys.has(low)) return; downKeys.delete(low);
-  if(!(low in keyToIndex)) return;
-  if(!sustainPedal) noteOffFromKey(low);
-});
+// Keyboard controller
+let keyboard: KeyboardController | null = null;
+let periodShift: PeriodShiftController | null = null;
+function periodMultiplier(){ return periodShift ? periodShift.getMultiplier() : 1; }
+function updatePeriodShiftUI(){ if(!periodShift){ elPeriodShift.textContent = '0 (×1.000)'; } else { elPeriodShift.textContent = `${periodShift.getShift()} (×${periodMultiplier().toFixed(3)})`; } }
+function panic(){ keyboard?.panic(); renderSelectionSummary(activeIds, coll); }
 
 function getParams(){
   const periodI = parseInterval(periodInput.value, { kind:'ratio', ratio: toRatio(2n,1n) });
@@ -185,26 +99,7 @@ function getParams(){
   return P;
 }
 
-function mountOrUnmount(){
-  // Line
-  if (chkLine.checked){
-    stageLineWrap.style.display = '';
-    if (!unmountLine) unmountLine = mountLine(canvasLine);
-  } else {
-    stageLineWrap.style.display = 'none';
-    if (unmountLine){ unmountLine(); unmountLine = null; }
-  }
-  // Circle
-  if (chkCircle.checked){
-    stageCircWrap.style.display = '';
-    if (!unmountCircle) unmountCircle = mountCircle(canvasCirc);
-  } else {
-    stageCircWrap.style.display = 'none';
-    if (unmountCircle){ unmountCircle(); unmountCircle = null; }
-  }
-  // Push current scale to any (new) listeners
-  if (coll) emit('scale/update', { coll, params: getParams() });
-}
+// Removed mountOrUnmount in favor of views controller
 
 // --- Pitch Analysis integration (delegated) ---
 const paDepsBase = () => ({
@@ -226,66 +121,20 @@ function updatePeriodBlock(_coll: ToneCollection | null){ /* removed */ }
 function updatePeriodUI(){ /* no-op: single input now */ }
 function updateGenUI(){ /* no-op: single input now */ }
 
-[chkLine, chkCircle].forEach(el => el.addEventListener('change', mountOrUnmount));
+// view checkbox events handled inside createViews
 // Defer rebuild for period/generator until Enter or blur; live for steps/refHz
 [steps, refHz, generatorRoot, steps2, generator2Root].forEach(el => el.addEventListener('input', rebuild));
 function commitPeriod(){ rebuild(); }
 function commitGenerator(){ rebuild(); }
-// Slider interaction: updates generatorInput to cents and rebuilds when released / on Enter
-let sliderActive = false;
-let lastSliderRebuild = 0;
-const SLIDER_REBUILD_INTERVAL_MS = 75; // throttle interval
-generatorSlider.addEventListener('input', ()=>{
-  sliderActive = true;
-  const val = Number(generatorSlider.value);
-  // set generator input to cents form (uncommitted until pointerup for performance)
-  generatorInput.value = val.toFixed(3)+'c';
-  const now = performance.now();
-  if(now - lastSliderRebuild >= SLIDER_REBUILD_INTERVAL_MS){
-    lastSliderRebuild = now;
-    // lightweight rebuild to update tones while dragging
-    commitGenerator();
-  }
-});
-// First click just focuses slider without jumping thumb position
-generatorSlider.addEventListener('pointerdown', (e)=>{
-  if(document.activeElement !== generatorSlider){
-    e.preventDefault();
-    generatorSlider.focus();
-  }
-});
-generatorSlider.addEventListener('change', ()=>{ sliderActive=false; commitGenerator(); });
-generatorSlider.addEventListener('pointerup', ()=>{ if(sliderActive){ sliderActive=false; commitGenerator(); } });
-generatorSlider.addEventListener('keydown', e=>{
-  if(e.key.startsWith('Arrow')){
-    e.preventDefault();
-    // Determine current period in cents from last committed params or parse current input
-    let periodInterval: Interval;
-    if(lastParams){ periodInterval = lastParams.periodInterval; }
-    else { periodInterval = parseInterval(periodInput.value, { kind:'ratio', ratio: toRatio(2n,1n) }); }
-    const maxPeriod = intervalToCents(periodInterval);
-    let delta = 0;
-    if(e.key==='ArrowLeft') delta = -1;
-    else if(e.key==='ArrowRight') delta = 1;
-    else if(e.key==='ArrowUp') delta = 0.1;
-    else if(e.key==='ArrowDown') delta = -0.1;
-    if(delta!==0){
-      const cur = Number(generatorSlider.value);
-      const next = Math.min(Math.max(cur + delta, 0), maxPeriod);
-      // Snap last two decimals to 00 when using keyboard arrows
-      const snapped = Math.round(next * 1000) / 1000; // keep 0.001 grid first
-      const s = snapped.toFixed(3);
-      // zero out last two decimals
-      const parts = s.split('.');
-      if(parts.length===2){
-        const first = parts[1][0] || '0';
-        generatorSlider.value = parts[0]+'.'+first+'00';
-      } else {
-        generatorSlider.value = s;
-      }
-      generatorSlider.dispatchEvent(new Event('input'));
-    }
-  }
+// Initialize generator sliders (primary + optional second)
+initGeneratorSliders({
+  generatorSlider,
+  generatorInput,
+  generator2Slider,
+  generator2Input,
+  getPeriodInterval: ()=> lastParams?.periodInterval || parseInterval(periodInput.value, { kind:'ratio', ratio: toRatio(2n,1n) }),
+  commitGenerator: commitGenerator,
+  commitGenerator2: ()=> rebuild(),
 });
 periodInput.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); commitPeriod(); (e.target as HTMLElement).blur(); } });
 generatorInput.addEventListener('keydown', e=>{
@@ -368,46 +217,6 @@ addSecondGenBtn.addEventListener('click', ()=>{
   }
   rebuild();
 });
-generator2Slider.addEventListener('input', ()=>{
-  const val = Number(generator2Slider.value);
-  generator2Input.value = val.toFixed(3)+'c';
-});
-generator2Slider.addEventListener('pointerdown', (e)=>{
-  if(document.activeElement !== generator2Slider){
-    e.preventDefault();
-    generator2Slider.focus();
-  }
-});
-generator2Slider.addEventListener('change', ()=> rebuild());
-generator2Slider.addEventListener('pointerup', ()=> rebuild());
-generator2Slider.addEventListener('keydown', e=>{
-  if(e.key.startsWith('Arrow')){
-    e.preventDefault();
-    let periodInterval: Interval;
-    if(lastParams){ periodInterval = lastParams.periodInterval; }
-    else { periodInterval = parseInterval(periodInput.value, { kind:'ratio', ratio: toRatio(2n,1n) }); }
-    const maxPeriod = intervalToCents(periodInterval);
-    let delta = 0;
-    if(e.key==='ArrowLeft') delta = -1;
-    else if(e.key==='ArrowRight') delta = 1;
-    else if(e.key==='ArrowUp') delta = 0.1;
-    else if(e.key==='ArrowDown') delta = -0.1;
-    if(delta!==0){
-      const cur = Number(generator2Slider.value);
-      const next = Math.min(Math.max(cur + delta, 0), maxPeriod);
-      const snapped = Math.round(next * 1000) / 1000;
-      const s = snapped.toFixed(3);
-      const parts = s.split('.');
-      if(parts.length===2){
-        const first = parts[1][0] || '0';
-        generator2Slider.value = parts[0]+'.'+first+'00';
-      } else {
-        generator2Slider.value = s;
-      }
-      generator2Slider.dispatchEvent(new Event('input'));
-    }
-  }
-});
 generator2Input.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); rebuild(); (e.target as HTMLElement).blur(); } });
 generator2Input.addEventListener('blur', ()=> rebuild());
 
@@ -418,34 +227,46 @@ generator2Input.addEventListener('blur', ()=> rebuild());
   const offOff = on('tone/noteOff', ({ id }) => { activeIds.delete(id); renderSelectionSummary(activeIds, coll); updateActiveRowHighlights(coll); });
   attachAudio();
   updatePeriodUI(); updateGenUI();
-  mountOrUnmount();
+  // Initialize views controller (mounts selected views)
+  views = createViews({
+    chkLine,
+    chkCircle,
+    stageLineWrap,
+    stageCircWrap,
+    canvasLine,
+    canvasCirc,
+    getCurrentScale: ()=> coll,
+    getCurrentParams: ()=> getParams(),
+    emit: (type,payload)=> emit(type as any, payload)
+  });
+  views.applyVisibility();
   rebuild();
+  // Setup period shift controller first
+  periodShift = createPeriodShift({
+    getColl: ()=> coll,
+    updateIndicator: (shift,mult)=>{ elPeriodShift.textContent = `${shift} (×${mult.toFixed(3)})`; },
+    onRetune: (mult)=>{
+      if(!coll) return;
+      for(const id of activeIds){
+        if(id==='period'){
+          const rootTone = coll.tones.find(t=> Math.abs(t.posCents) < 1e-6) || coll.tones.find(t=> t.index===0) || coll.tones[0];
+          if(rootTone){ const pf = rootTone.freqHz * Math.pow(2, coll.periodCents/1200) * mult; emit('tone/updateFreq', { id:'period', freqHz: pf }); }
+          continue;
+        }
+        const t = coll.tones.find(t=> t.id===id); if(t) emit('tone/updateFreq', { id, freqHz: t.freqHz * mult });
+      }
+      updatePitchTableHz(coll);
+    }
+  });
+  keyboard = createKeyboard({
+    getColl: ()=> coll,
+    emit: (type,payload)=> emit(type as any, payload),
+    activeIds,
+    onSelectionChanged: ()=> renderSelectionSummary(activeIds, coll),
+    getPeriodMultiplier: ()=> periodMultiplier(),
+    onIncrementShift: ()=> { periodShift?.increment(); },
+    onDecrementShift: ()=> { periodShift?.decrement(); },
+  });
   updatePeriodShiftUI();
   updatePeriodBlock(coll);
 })();
-
-// Period shift Hz live update hook: reuse existing keyboard arrow logic (periodMultiplier already changes)
-window.addEventListener('keyup', e=>{
-  if(e.key==='ArrowUp' || e.key==='ArrowDown'){
-    if(coll){
-      // Recompute Hz for each tone with new multiplier
-      // Instead of re-stacking, adjust by multiplier ratio
-      const mult = periodMultiplier();
-      if(coll){
-        for(const t of coll.tones){ /* freqHz recalculated originally on rebuild; here we only refresh table cells */ }
-        updatePitchTableHz(coll);
-        updatePeriodBlock(coll);
-        // Retune active held notes for new period shift
-        for(const id of activeIds){
-          if(id==='period'){
-            const rootTone = coll.tones.find(tt=> Math.abs(tt.posCents) < 1e-6) || coll.tones.find(tt=> tt.index===0) || coll.tones[0];
-            if(rootTone){ const pf = rootTone.freqHz * Math.pow(2, coll.periodCents/1200) * mult; emit('tone/updateFreq', { id: 'period', freqHz: pf }); }
-            continue;
-          }
-          const tone = coll.tones.find(tt=> tt.id===id);
-          if(tone) emit('tone/updateFreq', { id, freqHz: tone.freqHz * mult });
-        }
-      }
-    }
-  }
-});
