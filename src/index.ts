@@ -100,11 +100,10 @@ function noteOffFromKey(k: string){
 
 window.addEventListener('keydown', e => {
   const k = e.key;
-  // If a generator-related control focused, disable period shift (ArrowUp/Down repurposed)
-  const genWrap = document.getElementById('generator1-wrap');
-  const genFocus = ([generatorSlider, generatorInput, generator2Slider, generator2Input, steps, generatorRoot, steps2].includes(document.activeElement as any)) ||
-    (genWrap && genWrap.contains(document.activeElement));
-  if (genFocus && (k === 'ArrowUp' || k === 'ArrowDown')) return;
+  // Disable period displacement while ANY input or range has focus
+  const active = document.activeElement as HTMLElement | null;
+  const disallow = active && (active.tagName === 'INPUT' || active.tagName==='SELECT' || active.getAttribute('contenteditable')==='true');
+  if (disallow && (k === 'ArrowUp' || k === 'ArrowDown')) return; // prevent octaveShift changes
   // Panic (` or ~ key - typically ` key code is '`')
   if (k === '`'){ panic(); return; }
   if (k === 'Shift'){ sustainPedal = true; (window as any).sustainPedal = sustainPedal; return; }
