@@ -69,8 +69,8 @@ export function mountCircle(canvas: HTMLCanvasElement){
     ];
   const prefixes = new Set(coll.tones.map(t=> t.id.split('-')[0]));
   const multiGen = prefixes.size > 1;
-  let unisonTone: Tone | undefined = coll.tones.find(t=> Math.abs(t.posCents) < 1e-6) || coll.tones.find(t=> t.index===0);
-  let unisonAssigned = false;
+  // Fixed unison tone = primary generator step 0 (g1-0) regardless of rotation.
+  let unisonTone: Tone | undefined = coll.tones.find(t=> t.id==='g1-0') || coll.tones.find(t=> t.index===0);
   let periodDot: { x:number; y:number; r:number; tone: Tone } | null = null;
   // Helper: map normalized p in [0,1) to spiral coordinates (matching drawn curve)
   const spiralCoord = (p:number)=>{
@@ -100,7 +100,9 @@ export function mountCircle(canvas: HTMLCanvasElement){
     }
     arr.forEach((t,i)=> groupIndex.set(t.id,{ idx:i, size:arr.length, base:baseIdx }));
   }
+  // Draw non-unison tones first, then unison top-most
   for (const tone of coll.tones){
+    if(unisonTone && tone.id===unisonTone.id) continue;
     const p = tone.posCents / coll.periodCents; const { a, rad, x, y } = spiralCoord(p);
     let genLabel = 'g1'; let stepRaw = tone.index;
     const parts = tone.id.split('-'); if(parts.length===2){ genLabel=parts[0]; const s=parseInt(parts[1],10); if(!isNaN(s)) stepRaw=s; }
@@ -108,15 +110,8 @@ export function mountCircle(canvas: HTMLCanvasElement){
     const isUnison = stepRaw === 0;
     const label = isUnison ? '0' : (multiGen ? `${genNum}-${stepRaw}` : String(stepRaw));
     const palette = genColors[(genNum-1) % genColors.length];
-    const isRoot = !unisonAssigned && unisonTone && tone.id===unisonTone.id && Math.abs(tone.posCents) < 1e-6;
-    if(isRoot){ unisonAssigned = true; }
-    if(isRoot){
-      ctx.beginPath(); ctx.arc(x,y,r*2.4,0,Math.PI*2); ctx.fillStyle='rgba(255,255,255,0.15)'; ctx.fill();
-      ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle='#ffffff'; ctx.strokeStyle='#ffffff'; ctx.lineWidth=1.5; ctx.fill(); ctx.stroke();
-    } else {
-      ctx.beginPath(); ctx.arc(x,y,r*2.2,0,Math.PI*2); ctx.fillStyle=palette.halo; ctx.fill();
-      ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle=palette.base; ctx.strokeStyle=palette.stroke; ctx.fill(); ctx.lineWidth=1.5; ctx.stroke();
-    }
+  ctx.beginPath(); ctx.arc(x,y,r*2.2,0,Math.PI*2); ctx.fillStyle=palette.halo; ctx.fill();
+  ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle=palette.base; ctx.strokeStyle=palette.stroke; ctx.fill(); ctx.lineWidth=1.5; ctx.stroke();
     const gi = groupIndex.get(tone.id);
     const labelRadBase = rad - 16; // baseline (0 label) distance inward from dot
     let labelRad = labelRadBase;
@@ -129,6 +124,20 @@ export function mountCircle(canvas: HTMLCanvasElement){
     const lx=cx+Math.cos(a)*labelRad, ly=cy+Math.sin(a)*labelRad;
     ctx.fillStyle=palette.label; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='12px system-ui, sans-serif';
     ctx.fillText(label, lx, ly);
+    dotGeom.push({ x, y, r:r+2, tone });
+  }
+  // Unison last
+  if(unisonTone){
+    const tone = unisonTone;
+    const p = tone.posCents / coll.periodCents; const { a, rad, x, y } = spiralCoord(p);
+    ctx.beginPath(); ctx.arc(x,y,r*2.4,0,Math.PI*2); ctx.fillStyle='rgba(255,255,255,0.15)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle='#ffffff'; ctx.strokeStyle='#ffffff'; ctx.lineWidth=1.5; ctx.fill(); ctx.stroke();
+    const gi = groupIndex.get(tone.id);
+    const labelRadBase = rad - 16;
+    let labelRad = labelRadBase;
+    if(gi && gi.size>1){ const spacing=12; const delta=gi.idx - gi.base; labelRad = labelRadBase - delta*spacing; if(labelRad<10) labelRad=10; }
+    const lx = cx + Math.cos(a)*labelRad; const ly = cy + Math.sin(a)*labelRad;
+    ctx.fillStyle='#ffffff'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='12px system-ui, sans-serif'; ctx.fillText('0', lx, ly);
     dotGeom.push({ x, y, r:r+2, tone });
   }
     // Add a playable period point directly above unison (spiral experiment)

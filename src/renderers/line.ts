@@ -40,9 +40,8 @@ export function mountLine(canvas: HTMLCanvasElement){
   // Determine if multi-generator (more than one unique prefix)
   const prefixes = new Set(coll.tones.map(t=> t.id.split('-')[0]));
   const multiGen = prefixes.size > 1;
-  // Identify unison (posCents ~0 after rotation). Use first such tone; others at 0c keep palette.
-  let unisonTone: Tone | undefined = coll.tones.find(t=> Math.abs(t.posCents) < 1e-6) || coll.tones.find(t=> t.index===0);
-  let unisonAssigned = false;
+  // Fixed unison tone = primary generator step 0 (g1-0) regardless of rotation.
+  let unisonTone: Tone | undefined = coll.tones.find(t=> t.id==='g1-0') || coll.tones.find(t=> t.index===0);
   // Group tones by (rounded) position to detect overlaps (e.g., multiple rotated roots at 0c)
   const groupMap = new Map<string, Tone[]>();
   const toneKey = (t:Tone)=> (Math.round(t.posCents*1000)).toString(); // 0.001 cent resolution
@@ -65,7 +64,9 @@ export function mountLine(canvas: HTMLCanvasElement){
     }
     arr.forEach((t,i)=> groupIndex.set(t.id, { idx:i, size: arr.length, base: baselineIdx } as any));
   }
+  // Draw non-unison tones first, then unison on top
   for (const tone of coll.tones){
+    if(unisonTone && tone.id===unisonTone.id) continue;
     const x = paddingX + (tone.posCents / coll.periodCents) * innerW;
     // Parse id pattern gN-stepIndex
     let genLabel = 'g1'; let stepRaw = tone.index; // fallback
@@ -81,18 +82,9 @@ export function mountLine(canvas: HTMLCanvasElement){
     ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2);
   const palette = genColors[(genNum-1) % genColors.length];
   // Halo (consistent color, no vertical gradient influence)
-  const isRoot = !unisonAssigned && unisonTone && tone.id===unisonTone.id && Math.abs(tone.posCents) < 1e-6;
-  if(isRoot){ unisonAssigned = true; }
-  if(isRoot){
-    // White unison styling
-    ctx.beginPath(); ctx.arc(x,y,r*2.4,0,Math.PI*2); ctx.fillStyle='rgba(255,255,255,0.15)'; ctx.fill();
-    ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle='#ffffff'; ctx.strokeStyle='#ffffff'; ctx.lineWidth=1.5; ctx.fill(); ctx.stroke();
-    ctx.fillStyle='#ffffff';
-  } else {
-    ctx.beginPath(); ctx.arc(x,y,r*2.2,0,Math.PI*2); ctx.fillStyle=palette.halo; ctx.fill();
-    ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle=palette.base; ctx.strokeStyle=palette.stroke; ctx.fill(); ctx.lineWidth=1.5; ctx.stroke();
-    ctx.fillStyle = palette.label;
-  }
+  ctx.beginPath(); ctx.arc(x,y,r*2.2,0,Math.PI*2); ctx.fillStyle=palette.halo; ctx.fill();
+  ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle=palette.base; ctx.strokeStyle=palette.stroke; ctx.fill(); ctx.lineWidth=1.5; ctx.stroke();
+  ctx.fillStyle = palette.label;
   ctx.textAlign='center'; ctx.textBaseline='bottom'; ctx.font='12px system-ui, sans-serif';
     let labelY = y - 10; // baseline for unison or first
     const gi: any = groupIndex.get(tone.id);
@@ -104,8 +96,24 @@ export function mountLine(canvas: HTMLCanvasElement){
     ctx.fillText(label, x, labelY);
     dotGeom.push({ x, y, r:r+2, tone });
   }
+  // Draw unison last (on top)
+  if(unisonTone){
+    const tone = unisonTone;
+    const x = paddingX + (tone.posCents / coll.periodCents) * innerW;
+    ctx.beginPath(); ctx.arc(x,y,r*2.4,0,Math.PI*2); ctx.fillStyle='rgba(255,255,255,0.15)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle='#ffffff'; ctx.strokeStyle='#ffffff'; ctx.lineWidth=1.5; ctx.fill(); ctx.stroke();
+    // Label positioning with stacking adjustment
+    let labelY = y - 10;
+    const gi: any = groupIndex.get(tone.id);
+    if(gi && gi.size>1){
+      const spacing = 12; const delta = gi.idx - gi.base; labelY = (y - 10) + delta * spacing;
+    }
+    ctx.fillStyle='#ffffff'; ctx.textAlign='center'; ctx.textBaseline='bottom'; ctx.font='12px system-ui, sans-serif';
+    ctx.fillText('0', x, labelY);
+    dotGeom.push({ x, y, r:r+2, tone });
+  }
     // Synthetic period point aligned with right side (mirrors unison placement on left)
-    if(unisonTone){
+  if(unisonTone){
       const periodX = paddingX + innerW; // = w - paddingX
       const periodFreq = unisonTone.freqHz * Math.pow(2, coll.periodCents/1200);
       const periodTone: Tone = { id: 'period', index: unisonTone.index + 1, posCents: coll.periodCents, cents: coll.periodCents, freqHz: periodFreq, label: 'P' };
