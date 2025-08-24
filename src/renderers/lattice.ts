@@ -21,14 +21,22 @@ export function mountLattice(canvas: HTMLCanvasElement){
   let offsetSteps = 0;  // parsed integer (can be negative)
   let showExtrap = true; // toggle for displaying extrapolated interval info
   let extrapLabelMode: 'ratio' | 'cents' | 'coords' | 'ratio+coords' | 'fullratio' = 'ratio';
+  let edLabelSteps = false; // show simple ED step numbers when in equal-division mode
+  // Input selection state
+  type InputMode = 'auto' | 'single-gen' | 'pair-gen' | 'equal-division';
+  let inputMode: InputMode = 'auto';
+  let inputSingleGen = 'g1';
+  let inputPairX = 'g1';
+  let inputPairY = 'g2';
+  let inputEdDivisions = 12;
+  let inputEdHorizStep = 1; // horizontal generator step (in ED steps)
+  let inputWrap: HTMLDivElement | null = null;
 
   const parent = canvas.parentElement || document.body;
   if(getComputedStyle(parent).position === 'static'){ parent.style.position='relative'; }
   const ui = document.createElement('div');
   ui.style.position='absolute'; ui.style.top='6px'; ui.style.right='6px'; ui.style.display='flex'; ui.style.alignItems='center'; ui.style.gap='4px'; ui.style.zIndex='10';
   ui.innerHTML = `
-    <button data-act="zoom-out" style="width:26px;height:26px;background:#1d2b46;color:#fff;border:1px solid #33485f;border-radius:4px;cursor:pointer">−</button>
-    <button data-act="zoom-in" style="width:26px;height:26px;background:#1d2b46;color:#fff;border:1px solid #33485f;border-radius:4px;cursor:pointer">+</button>
     <button data-act="mode" style="height:26px;padding:0 6px;background:#263b5d;color:#fff;border:1px solid #33485f;border-radius:4px;cursor:pointer;font-size:11px" title="Toggle lattice geometry">Sq</button>
     <div style="display:flex;align-items:center;gap:2px;">
       <button data-act="offset-dec" title="Decrease offset" style="width:20px;height:26px;background:#1a2538;color:#9fc3ff;border:1px solid #33485f;border-radius:4px;cursor:pointer;">▾</button>
@@ -38,8 +46,85 @@ export function mountLattice(canvas: HTMLCanvasElement){
     <button data-act="labelmode" style="height:26px;padding:0 6px;background:#1d2b46;color:#d8ecff;border:1px solid #33485f;border-radius:4px;cursor:pointer;font-size:11px" title="Toggle label mode (ratio / cents)">R</button>
   <button data-act="extrap" style="height:26px;padding:0 6px;background:#1d2b46;color:#cfe6ff;border:1px solid #33485f;border-radius:4px;cursor:pointer;font-size:11px" title="Toggle extrapolated interval grid">Ex</button>
   <button data-act="extrap-labelmode" style="height:26px;padding:0 6px;background:#1d2b46;color:#d8ecff;border:1px solid #33485f;border-radius:4px;cursor:pointer;font-size:11px" title="Cycle extrapolated label mode (ratio / cents / coords / ratio+coords / fullratio)">XR</button>
+  <button data-act="ed-steps" style="height:26px;padding:0 6px;background:#1d2b46;color:#e0f2ff;border:1px solid #33485f;border-radius:4px;cursor:pointer;font-size:11px" title="Toggle ED step labels (Equal mode)">St</button>
   `;
   parent.appendChild(ui);
+  // Zoom control stack bottom-right
+  const zoomStack = document.createElement('div');
+  zoomStack.style.cssText = 'position:absolute; right:6px; bottom:6px; display:flex; flex-direction:column-reverse; gap:6px; z-index:12;';
+  zoomStack.innerHTML = `
+    <button data-act="zoom-out" style="width:32px;height:32px;background:#162338;color:#fff;border:1px solid #32475f;border-radius:6px;cursor:pointer;font-size:18px;line-height:1;">−</button>
+    <button data-act="zoom-in" style="width:32px;height:32px;background:#162f50;color:#fff;border:1px solid #365a82;border-radius:6px;cursor:pointer;font-size:18px;line-height:1;">+</button>
+  `;
+  parent.appendChild(zoomStack);
+  // Input configuration panel
+  function ensureInputPanel(gPrefixes: string[]){
+    if(!inputWrap){
+      inputWrap = document.createElement('div');
+      inputWrap.style.cssText = 'position:absolute; left:6px; top:6px; display:flex; flex-direction:column; gap:4px; background:#101a2a; padding:6px 8px 8px; border:1px solid #2a3b52; border-radius:6px; z-index:11; font:11px sans-serif; color:#c9d8ed; min-width:150px;';
+      inputWrap.innerHTML = `
+        <label style="display:flex;align-items:center;gap:4px;">Mode
+          <select data-act="in-mode" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;">
+            <option value="auto">Auto</option>
+            <option value="single-gen">1 Gen</option>
+            <option value="pair-gen">2 Gens</option>
+            <option value="equal-division">Equal</option>
+          </select>
+        </label>
+        <div data-slot="single-gen" style="display:none;gap:4px;">
+          <label style="display:flex;align-items:center;gap:4px;">Gen
+            <select data-act="in-single-gen" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;"></select>
+          </label>
+        </div>
+        <div data-slot="pair-gen" style="display:none;flex-direction:column;gap:4px;">
+          <label style="display:flex;align-items:center;gap:4px;">X
+            <select data-act="in-pair-x" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;"></select>
+          </label>
+          <label style="display:flex;align-items:center;gap:4px;">Y
+            <select data-act="in-pair-y" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;"></select>
+          </label>
+        </div>
+        <div data-slot="equal-division" style="display:none;flex-direction:column;gap:4px;">
+          <label style="display:flex;align-items:center;gap:4px;">Div
+            <input data-act="in-ed-div" type="number" min="2" max="720" value="12" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;padding:0 4px;" />
+          </label>
+          <label style="display:flex;align-items:center;gap:4px;">H Step
+            <input data-act="in-ed-hstep" type="number" min="1" max="719" value="1" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;padding:0 4px;" />
+          </label>
+        </div>`;
+      parent.appendChild(inputWrap);
+      inputWrap.addEventListener('change', e=>{
+        const el = e.target as HTMLElement;
+        if(!(el instanceof HTMLSelectElement || el instanceof HTMLInputElement)) return;
+        const act = el.getAttribute('data-act');
+        if(act==='in-mode'){ inputMode = el.value as InputMode; syncInputVisibility(); }
+        else if(act==='in-single-gen'){ inputSingleGen = el.value; }
+        else if(act==='in-pair-x'){ inputPairX = el.value; if(inputPairX===inputPairY){ inputPairY = gPrefixes.find(g=> g!==inputPairX) || inputPairY; }
+          fillSelect('in-pair-y', gPrefixes, inputPairY); }
+        else if(act==='in-pair-y'){ inputPairY = el.value; if(inputPairY===inputPairX){ inputPairX = gPrefixes.find(g=> g!==inputPairY) || inputPairX; }
+          fillSelect('in-pair-x', gPrefixes, inputPairX); }
+        else if(act==='in-ed-div'){ const v=parseInt(el.value,10); if(isFinite(v)&&v>=2){ inputEdDivisions = v; } }
+  else if(act==='in-ed-hstep'){ const v=parseInt(el.value,10); if(isFinite(v)&&v>=1){ inputEdHorizStep = Math.min(Math.max(1,v), Math.max(1,inputEdDivisions-1)); (el as HTMLInputElement).value = String(inputEdHorizStep); } }
+        requestDraw();
+      });
+    }
+    // Fill selects
+    fillSelect('in-single-gen', gPrefixes, inputSingleGen);
+    fillSelect('in-pair-x', gPrefixes, inputPairX);
+    fillSelect('in-pair-y', gPrefixes.filter(g=> g!==inputPairX) , inputPairY===inputPairX? (gPrefixes.find(g=> g!==inputPairX)||gPrefixes[0]):inputPairY);
+    syncInputVisibility();
+  }
+  function fillSelect(act: string, opts: string[], current: string){
+    if(!inputWrap) return; const sel = inputWrap.querySelector<HTMLSelectElement>(`[data-act="${act}"]`); if(!sel) return;
+    sel.innerHTML = opts.map(o=> `<option value="${o}" ${o===current?'selected':''}>${o}</option>`).join('');
+  }
+  function syncInputVisibility(){
+    if(!inputWrap) return;
+    const show = (slot: string, cond: boolean)=>{ const el = inputWrap!.querySelector<HTMLDivElement>(`[data-slot="${slot}"]`); if(el) el.style.display = cond? (slot==='pair-gen'?'flex':'block') : 'none'; };
+    show('single-gen', inputMode==='single-gen');
+    show('pair-gen', inputMode==='pair-gen');
+    show('equal-division', inputMode==='equal-division');
+  }
 
   function ensureAxisSelectors(gPrefixes: string[]){
     const need = gPrefixes.length > 2;
@@ -100,6 +185,15 @@ export function mountLattice(canvas: HTMLCanvasElement){
     (b as HTMLButtonElement).textContent = extrapLabelMode==='ratio'? 'XR' : extrapLabelMode==='cents'? 'XC' : extrapLabelMode==='coords'? 'XG' : extrapLabelMode==='ratio+coords'? 'XR+' : 'XF';
     requestDraw();
   }
+  else if(act==='ed-steps'){ edLabelSteps = !edLabelSteps; (b as HTMLButtonElement).style.opacity = edLabelSteps? '1':'0.45'; requestDraw(); }
+  });
+  // Delegate clicks from zoom stack
+  parent.addEventListener('click', e=>{
+    const b = (e.target as HTMLElement).closest('button[data-act="zoom-in"],button[data-act="zoom-out"]');
+    if(!b) return; // already handled in main listener if inside ui
+    const act = b.getAttribute('data-act');
+    if(act==='zoom-in'){ zoom = Math.min(4, zoom * 1.25); requestDraw(); }
+    else if(act==='zoom-out'){ zoom = Math.max(0.4, zoom / 1.25); requestDraw(); }
   });
   ui.addEventListener('change', e=>{
     const inp = (e.target as HTMLElement).closest('input[data-act="offset"]') as HTMLInputElement | null;
@@ -131,8 +225,8 @@ export function mountLattice(canvas: HTMLCanvasElement){
     ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0,0,canvas.width,canvas.height);
     ctx.fillStyle = '#0d1428'; ctx.fillRect(0,0,canvas.width,canvas.height);
     nodes = [];
-    if(!coll) return;
-  const tones = coll.tones.filter(t=> !t.id.startsWith('ed-'));
+    if(!coll && inputMode!== 'equal-division') return; // allow equal-division lattice without external collection
+  const tones = coll? coll.tones.filter(t=> !t.id.startsWith('ed-')) : [];
   const hasG2 = tones.some(t=> t.id.startsWith('g2-'));
   const offsetInp = ui.querySelector<HTMLInputElement>('input[data-act="offset"]')!;
   offsetInp.style.display = hasG2 ? 'none' : '';
@@ -140,6 +234,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
   // Gather generator prefixes
   const gPrefixes = Array.from(new Set(tones.map(t=> t.id.split('-')[0]).filter(p=> /^g\d+$/.test(p)))).sort((a,b)=> parseInt(a.slice(1),10)-parseInt(b.slice(1),10));
   ensureAxisSelectors(gPrefixes);
+  ensureInputPanel(gPrefixes);
 
     const cx = canvas.width/2; const cy = canvas.height/2;
     const sqrt3 = Math.sqrt(3);
@@ -189,7 +284,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
     ctx.stroke();
 
     // Prepare nodes
-    const roots = getRootsMeta(coll); const multi = isMultiGen(coll);
+  const roots = coll? getRootsMeta(coll) : {} as any; const multi = coll? isMultiGen(coll) : false;
     const r = DOT_BASE_R * dpr * Math.min(1.6, Math.max(0.55, cell/70));
     nodes = [];
     const labelFor = (t: Tone) => {
@@ -203,9 +298,24 @@ export function mountLattice(canvas: HTMLCanvasElement){
       }
     };
   const rootG1 = roots['g1'] || 0;
-    if(hasG2){
+    // Determine effective rendering context based on inputMode
+    let effectiveHasG2 = hasG2;
+    let effectiveSingleGen = 'g1';
+    let pairGX = axisX, pairGY = axisY;
+    if(inputMode==='single-gen'){
+      effectiveHasG2 = false;
+      effectiveSingleGen = inputSingleGen;
+    } else if(inputMode==='pair-gen'){
+      effectiveHasG2 = true;
+      pairGX = inputPairX; pairGY = inputPairY;
+    } else if(inputMode==='equal-division'){
+      effectiveHasG2 = false; // treat as single linear sequence
+      effectiveSingleGen = 'ed';
+    }
+  if(effectiveHasG2){
       const pairMode = (gPrefixes.length > 2);
-      if(showExtrap){
+      const usePairSelection = inputMode==='pair-gen' || (pairMode && inputMode==='auto');
+  if(showExtrap && coll){
         // Build maps for actual tone chains on selected axes (for playability & highlighting)
         const rootsMeta = roots;
         const mapX = new Map<number, Tone>();
@@ -215,12 +325,12 @@ export function mountLattice(canvas: HTMLCanvasElement){
           if(t.id==='0') continue;
             const [pref, stepStr] = t.id.split('-');
             if(!/^g\d+$/.test(pref)) continue;
-            if(pairMode && pref!==axisX && pref!==axisY) continue;
+            if(usePairSelection && pref!==pairGX && pref!==pairGY) continue;
             const stepVal = parseInt(stepStr||'0',10)||0;
             const rootShift = rootsMeta[pref] || 0;
             const rel = stepVal - rootShift;
-            if(pref===axisX) mapX.set(rel, t);
-            else if(pref===axisY) mapY.set(rel, t);
+            if(pref===pairGX) mapX.set(rel, t);
+            else if(pref===pairGY) mapY.set(rel, t);
         }
         // Determine lattice bounds (# cells) to cover visible canvas
         const Nx = Math.ceil(canvas.width / (2*cell)) + 2;
@@ -232,7 +342,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
             const tyUnits = mode==='square'? gy : (-sqrt3/2)*gy;
             const x = cx + tx*cell; const y = cy - tyUnits*cell;
             if(x < -r || x > canvas.width + r || y < -r || y > canvas.height + r) continue;
-            const intervalInfo = extrapolateInterval(coll, gx, gy, axisX, axisY);
+            const intervalInfo = extrapolateInterval(coll, gx, gy, pairGX, pairGY);
             if(!intervalInfo) continue;
             // Determine if this lattice point corresponds to an actual provided tone
             let tone: Tone | undefined;
@@ -298,68 +408,94 @@ export function mountLattice(canvas: HTMLCanvasElement){
           nodes.push({ x, y, r: r+2, tone: t });
         }
       }
-    } else {
-      // Single generator with offset replication.
-    const g1Tones = tones.filter(t=> t.id==='0' || t.id.startsWith('g1-'));
-      // Determine horizontal indexing range present
-      const stepIndices = g1Tones.map(t=> t.id==='0'?0: parseInt(t.id.split('-')[1],10)||0);
-      const maxStep = Math.max(...stepIndices, 0);
-      const minStep = Math.min(...stepIndices, 0);
-      // Vertical extent: choose enough layers to fill canvas
-      const rowsNeeded = Math.ceil((canvas.height/2)/cell)+1;
-    for(let k2=-rowsNeeded; k2<=rowsNeeded; k2++){
-        for(const t of g1Tones){
-      const rawStep = t.id==='0'? 0 : (parseInt(t.id.split('-')[1],10)||0);
-      const step = t.id==='0'? 0 : (rawStep - rootG1); // signed relative to rotation
-          // Horizontal shift per layer in triangular mode using offsetSteps
-          // Apply horizontal shift for each vertical layer in BOTH square and triangular modes
-          let sGlobal = step + k2*offsetSteps;
-          const tx = sGlobal; // transformed later per mode
-          const tyUnits = mode==='square'? k2 : k2; // we transform below
-          let x:number, y:number;
-          if(mode==='square'){
-            x = cx + tx*cell; y = cy - tyUnits*cell; // horizontal shift applied via tx
-          } else { // triangular coordinates with basis vectors
-            const exx = cell, eyx = cell/2, eyy = -cell*Math.sqrt(3)/2; // ex=(1,0) ey=(1/2,-√3/2)
-            const px = tx*exx + k2*eyx; const py = k2*eyy; // note tx already includes shift
-            x = cx + px; y = cy + py; // py already negative upwards
-          }
-          if(x < -r || x > canvas.width + r || y < -r || y > canvas.height + r) continue;
-          // Only playable if base row (k2===0)
-            const playable = (k2===0);
-          // Extrapolated interval for ghost (and base) nodes beyond provided set
-          // For single-generator replication the vertical axis isn't an independent generator;
-          // the actual interval is purely along g1 at step (tx). Use gy=0 so extrapolation succeeds.
-          const intervalInfo = extrapolateInterval(coll, tx, 0, 'g1', 'g2');
-          if(playable){
-            const isUnison = t.id==='0';
-            if(isUnison){ drawUnisonDot(ctx, { x, y, r }); }
-            else { ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle = '#7aa2ff'; ctx.fill(); ctx.strokeStyle='#17202e'; ctx.lineWidth=1.1; ctx.stroke(); }
-            if(cell>55){
-              const baseLabel = labelFor(t);
-              let extra = '';
-              if(showExtrap && intervalInfo && intervalInfo.cents !== t.cents){
-                // show signed delta vs stored cents if differing (extrapolated context)
-                const diff = Math.round((intervalInfo.cents - t.cents)*100)/100;
-                if(Math.abs(diff) > 0.01) extra = ` (${diff>0? '+'+diff: diff}c)`;
+  } else if(inputMode==='equal-division') {
+      // Independent equal-division lattice (can exist without external collection)
+      const period = 1200; // fixed octave period
+  const rootFreq = coll? (coll.tones.find(t=> t.id==='0') || coll.tones[0]).freqHz : 440;
+      const stepCents = period / inputEdDivisions;
+      // Build canonical tones for one period to enable playback mapping
+      const edTones: Tone[] = [];
+      for(let k=0;k<inputEdDivisions;k++){
+        const pos = k * stepCents; const freqHz = rootFreq * Math.pow(2, pos/1200);
+        edTones.push({ id:`ed-${k}`, index:k, posCents:pos, cents:pos, freqHz });
+      }
+      const edMap = new Map<number,Tone>(); for(const t of edTones) edMap.set(t.index,t);
+      const Nx = Math.ceil(canvas.width / (2*cell)) + 2;
+      const Ny = Math.ceil(canvas.height / (2*cell)) + 2;
+      const rUni = DOT_BASE_R * dpr * Math.min(1.6, Math.max(0.55, cell/70));
+      for(let gy=-Ny; gy<=Ny; gy++){
+        for(let gx=-Nx; gx<=Nx; gx++){
+          // horizontal generator step scaling + offset mixing
+          const gxh = gx*inputEdHorizStep + gy*offsetSteps; // horizontal contribution in steps
+          const totalSteps = gxh + gy; // combine with vertical primitive step (size 1)
+          const posWrapped = ((totalSteps % inputEdDivisions)+inputEdDivisions)%inputEdDivisions;
+          const posCents = posWrapped * stepCents;
+          const tx = mode==='square'? gx : (gx + 0.5*gy);
+          const tyUnits = mode==='square'? gy : (-Math.sqrt(3)/2)*gy;
+          const x = cx + tx*cell; const y = cy - tyUnits*cell;
+          if(x < -rUni || x > canvas.width + rUni || y < -rUni || y > canvas.height + rUni) continue;
+          ctx.beginPath(); ctx.arc(x,y,rUni,0,Math.PI*2);
+          ctx.fillStyle = '#b8cee3'; ctx.fill(); ctx.strokeStyle='#142132'; ctx.lineWidth=1; ctx.stroke();
+          if(cell>55){
+            let text='';
+            if(edLabelSteps){
+              text = String(posWrapped);
+            } else {
+              switch(extrapLabelMode){
+                case 'ratio':
+                case 'fullratio':
+                case 'cents':
+                  text = (Math.round(posCents*100)/100)+'c'; break;
+                case 'coords':
+                  text = `${gx},${gy}`; break;
+                case 'ratio+coords':
+                  text = (Math.round(posCents*100)/100)+'c@'+gx+','+gy; break;
               }
-              drawLabel(ctx,{ x, y: y-(r+6), text: baseLabel+extra, color:'#d4e6ff', baseline:'middle'});
             }
-            nodes.push({ x, y, r: r+2, tone: t });
-          } else {
-            // Non-playable ghost node (smaller, hollow)
-            ctx.beginPath(); ctx.arc(x,y,r*0.7,0,Math.PI*2);
-            ctx.strokeStyle='rgba(200,220,255,0.25)'; ctx.lineWidth=1; ctx.stroke();
-            if(showExtrap && intervalInfo && cell>60){
-              // Provide extrapolated label (ratio or cents) for ghost nodes
-              const text = intervalInfo.ratio ? `${intervalInfo.ratio.n}/${intervalInfo.ratio.d}` : (Math.round(intervalInfo.posCents*100)/100)+'c';
-              drawLabel(ctx,{ x, y: y-(r*0.7+5), text, color:'#9fb5d4', baseline:'middle'});
-            }
+            drawLabel(ctx,{ x, y: y-(rUni+6), text, color:'#e5f3ff', baseline:'middle'});
           }
+          const tone = edMap.get(posWrapped) || edTones[0];
+          if(tone) nodes.push({ x, y, r: rUni+2, tone });
+        }
+      }
+  } else {
+      // Single generator mapped lattice: offset remaps horizontal index via gxMapped = gx + gy*offset
+      const targetGen = (inputMode==='single-gen') ? inputSingleGen : 'g1';
+      const genTonesArr = tones.filter(t=> t.id==='0' || t.id.startsWith(targetGen+'-'));
+      const rootShiftLocal = roots[targetGen] || 0;
+      const stepMap = new Map<number, Tone>();
+      for(const t of genTonesArr){ if(t.id==='0'){ stepMap.set(0,t); continue; } const k=parseInt(t.id.split('-')[1],10)||0; stepMap.set(k-rootShiftLocal, t); }
+      const Nx = Math.ceil(canvas.width / (2*cell)) + 2;
+      const Ny = Math.ceil(canvas.height / (2*cell)) + 2;
+      for(let gy=-Ny; gy<=Ny; gy++){
+        for(let gx=-Nx; gx<=Nx; gx++){
+          const gxMapped = gx + gy*offsetSteps;
+          const tone = stepMap.get(gxMapped);
+          if(!tone) continue;
+          const tx = mode==='square'? gx : (gx + 0.5*gy); // keep visual grid stable
+          const tyUnits = mode==='square'? gy : (-sqrt3/2)*gy;
+          const x = cx + tx*cell; const y = cy - tyUnits*cell;
+          if(x < -r || x > canvas.width + r || y < -r || y > canvas.height + r) continue;
+          const isUnison = tone.id==='0';
+          if(isUnison){ drawUnisonDot(ctx,{x,y,r}); }
+          else { ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle='#7aa2ff'; ctx.fill(); ctx.strokeStyle='#17202e'; ctx.lineWidth=1.1; ctx.stroke(); }
+          if(cell>55){ drawLabel(ctx,{ x, y: y-(r+6), text: labelFor(tone), color:'#d4e6ff', baseline:'middle'}); }
+          nodes.push({ x, y, r: r+2, tone });
         }
       }
     }
-    for(const id of active){ const n = nodes.find(nn=> nn.tone.id===id); if(n){ drawHighlight(ctx, { x:n.x, y:n.y }); } }
+    if(inputMode==='equal-division'){
+      // Collect active ED step indices
+      const stepSet = new Set<number>();
+      for(const id of active){ const m = id.match(/^ed-(\d+)$/); if(m){ stepSet.add(parseInt(m[1],10)); } }
+      if(stepSet.size){
+        for(const n of nodes){ const m = n.tone.id.match(/^ed-(\d+)$/); if(m && stepSet.has(parseInt(m[1],10))){ drawHighlight(ctx,{ x:n.x, y:n.y }); } }
+      } else {
+        for(const id of active){ const n = nodes.find(nn=> nn.tone.id===id); if(n){ drawHighlight(ctx,{ x:n.x, y:n.y }); } }
+      }
+    } else {
+      for(const id of active){ const n = nodes.find(nn=> nn.tone.id===id); if(n){ drawHighlight(ctx, { x:n.x, y:n.y }); } }
+    }
   }
 
   // Picking only for playable tone nodes
