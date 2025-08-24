@@ -1,171 +1,42 @@
 import type { ToneCollection, Tone } from '../core/tuning';
 import { on, emit } from '../bus';
 import { GEN_COLORS, isMultiGen, getRootsMeta, buildGroups, computeLabel } from './shared';
+import { attachPointerController } from './interact';
+import { DOT_BASE_R, drawToneDot, drawUnisonDot, drawPeriodDot, drawHighlight, drawLabel, LABEL_STACK_SPACING } from './drawUtil';
 
 export function mountLine(canvas: HTMLCanvasElement){
   let coll: ToneCollection | null = null;
-  // Track active (sounding) tone ids for highlight
   let active: Set<string> = new Set();
-  // No persistent selection when silent
   let dotGeom: Array<{ x:number; y:number; r:number; tone: Tone }>=[];
-  let periodDot: { x:number; y:number; r:number; tone: Tone } | null = null; // synthetic period point
+  let periodDot: { x:number; y:number; r:number; tone: Tone } | null = null;
   const paddingX = 24;
+  const FIXED_HEIGHT_PX = 500;
 
-  // Fixed drawing / layout height so height stays constant regardless of how many views are visible.
-  const FIXED_HEIGHT_PX = 500; // display pixels; adjust if desired
-  const resize = ()=>{
-    const dpr = Math.max(1, window.devicePixelRatio || 1);
-    // Force consistent layout height (CSS pixel height) independent of parent layout changes
-    canvas.style.height = FIXED_HEIGHT_PX + 'px';
-    const rect = canvas.getBoundingClientRect(); // width after any layout changes
-    canvas.width = Math.floor(rect.width * dpr);   // fluid width backing store
-    canvas.height = Math.floor(FIXED_HEIGHT_PX * dpr); // fixed height backing store
-    draw();
-  };
-  const draw = ()=>{
-    const ctx = canvas.getContext('2d')!; const w=canvas.width, h=canvas.height; ctx.clearRect(0,0,w,h); ctx.fillStyle='#0d1428'; ctx.fillRect(0,0,w,h);
-    if(!coll) return; dotGeom=[]; periodDot=null; const mid=Math.round(h*0.5); const innerW = w - paddingX*2; const y=mid;
-    ctx.strokeStyle='#263864'; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(8, mid); ctx.lineTo(w-8, mid); ctx.stroke();
-    const r=7;
+  const resize = ()=>{ const dpr = Math.max(1, window.devicePixelRatio || 1); canvas.style.height = FIXED_HEIGHT_PX + 'px'; const rect = canvas.getBoundingClientRect(); canvas.width = Math.floor(rect.width * dpr); canvas.height = Math.floor(FIXED_HEIGHT_PX * dpr); draw(); };
 
-    const multiGen = isMultiGen(coll);
-    // Universal unison tone id '0'
-    let unisonTone: Tone | undefined = coll.tones.find(t=> t.id==='0');
-    const roots = getRootsMeta(coll);
-    const { groupIndex } = buildGroups(coll);
-
-    // Draw non-unison tones first, then unison on top
-    for (const tone of coll.tones){
-      if(unisonTone && tone.id===unisonTone.id) continue;
-      const x = paddingX + (tone.posCents / coll.periodCents) * innerW;
-      const label = computeLabel(tone, roots, multiGen);
-      const genNumMatch = tone.id.split('-')[0].match(/^g(\d+)$/); const genNum = genNumMatch? parseInt(genNumMatch[1],10):1;
-      const isUniversal = tone.id === '0';
-      const isPrimary = isUniversal || genNum === 1; // universal or primary styling
-      ctx.beginPath(); ctx.arc(x, y, r*2.2, 0, Math.PI*2);
-      ctx.fillStyle = isPrimary ? 'rgba(122,162,255,0.08)' : 'rgba(255,170,122,0.08)';
-      ctx.fill();
-      ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2);
-      const palette = GEN_COLORS[(genNum-1) % GEN_COLORS.length];
-      // Halo (consistent color, no vertical gradient influence)
-      ctx.beginPath(); ctx.arc(x,y,r*2.2,0,Math.PI*2); ctx.fillStyle=palette.halo; ctx.fill();
-      ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle=palette.base; ctx.strokeStyle=palette.stroke; ctx.fill(); ctx.lineWidth=1.5; ctx.stroke();
-      ctx.fillStyle = palette.label;
-      ctx.textAlign='center'; ctx.textBaseline='bottom'; ctx.font='12px system-ui, sans-serif';
-      let labelY = y - 10; // baseline for unison or first
-      const gi: any = groupIndex.get(tone.id);
-      if(gi && gi.size>1){
-        const spacing = 12;
-        const delta = gi.idx - gi.base; // baseline tone stays at y-10, others move downward
-        labelY = (y - 10) + delta * spacing;
-      }
-      ctx.fillText(label, x, labelY);
-      // Draw labels for any collapsed (merged) tones stacked at same position
-      const mergedIds: string[] | undefined = (tone as any).mergedIds;
-      if(mergedIds && mergedIds.length){
-        for(const mid of mergedIds){
-          const gi2: any = groupIndex.get(mid);
-            if(!gi2) continue;
-            const label2 = computeLabel({ id: mid, index:0, posCents: tone.posCents, cents: tone.cents, freqHz: tone.freqHz } as Tone, roots, multiGen);
-            const genNumMatch2 = mid.split('-')[0].match(/^g(\d+)$/); const genNum2 = genNumMatch2? parseInt(genNumMatch2[1],10):1;
-            const isUniversal2 = mid === '0';
-            let labelY2 = y - 10; if(gi2 && gi2.size>1){ const spacing=12; const delta2 = gi2.idx - gi2.base; labelY2 = (y - 10) + delta2 * spacing; }
-            const palette2 = GEN_COLORS[(genNum2-1) % GEN_COLORS.length];
-            ctx.fillStyle = isUniversal2 ? '#ffffff' : palette2.label;
-            ctx.fillText(label2, x, labelY2);
-        }
-      }
-      dotGeom.push({ x, y, r:r+2, tone });
-    }
-    // Draw unison last (on top)
-    if(unisonTone){
-      const tone = unisonTone;
-      const x = paddingX + (tone.posCents / coll.periodCents) * innerW;
-      ctx.beginPath(); ctx.arc(x,y,r*2.4,0,Math.PI*2); ctx.fillStyle='rgba(255,255,255,0.15)'; ctx.fill();
-      ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle='#ffffff'; ctx.strokeStyle='#ffffff'; ctx.lineWidth=1.5; ctx.fill(); ctx.stroke();
-      // Label positioning with stacking adjustment
-      let labelY = y - 10;
-      const gi: any = groupIndex.get(tone.id);
-      if(gi && gi.size>1){
-        const spacing = 12; const delta = gi.idx - gi.base; labelY = (y - 10) + delta * spacing;
-      }
-      ctx.fillStyle='#ffffff'; ctx.textAlign='center'; ctx.textBaseline='bottom'; ctx.font='12px system-ui, sans-serif';
-      ctx.fillText('0', x, labelY);
-      const mergedIds: string[] | undefined = (tone as any).mergedIds;
-      if(mergedIds && mergedIds.length){
-        for(const mid of mergedIds){
-          const gi2: any = groupIndex.get(mid); if(!gi2) continue;
-          const label2 = computeLabel({ id: mid, index:0, posCents: tone.posCents, cents: tone.cents, freqHz: tone.freqHz } as Tone, roots, multiGen);
-          const genNumMatch2 = mid.split('-')[0].match(/^g(\d+)$/); const genNum2 = genNumMatch2? parseInt(genNumMatch2[1],10):1;
-          const isUniversal2 = mid === '0';
-          let labelY2 = y - 10; if(gi2 && gi2.size>1){ const spacing=12; const delta2 = gi2.idx - gi2.base; labelY2 = (y - 10) + delta2 * spacing; }
-          // Use generator palette color for merged duplicates (not white) unless universal
-          if(!isUniversal2){ const palette2b = GEN_COLORS[(genNum2-1) % GEN_COLORS.length]; ctx.fillStyle = palette2b.label; } else { ctx.fillStyle='#ffffff'; }
-          ctx.fillText(label2, x, labelY2);
-        }
-      }
-      dotGeom.push({ x, y, r:r+2, tone });
-    }
-    // Synthetic period point aligned with right side (mirrors unison placement on left)
-    if(unisonTone){
-      const periodX = paddingX + innerW; // = w - paddingX
-      const periodFreq = unisonTone.freqHz * Math.pow(2, coll.periodCents/1200);
-      const periodTone: Tone = { id: 'period', index: unisonTone.index + 1, posCents: coll.periodCents, cents: coll.periodCents, freqHz: periodFreq, label: 'P' };
-      // White period styling (match unison size)
-      ctx.beginPath(); ctx.arc(periodX, y, r*2.4, 0, Math.PI*2); ctx.fillStyle='rgba(255,255,255,0.15)'; ctx.fill();
-      ctx.beginPath(); ctx.arc(periodX, y, r, 0, Math.PI*2); ctx.fillStyle='#ffffff'; ctx.strokeStyle='#ffffff'; ctx.lineWidth=1.5; ctx.fill(); ctx.stroke();
-      ctx.fillStyle='#ffffff'; ctx.textAlign='center'; ctx.textBaseline='bottom'; ctx.font='12px system-ui, sans-serif'; ctx.fillText('P', periodX, y-10);
-      periodDot = { x: periodX, y, r: r+3, tone: periodTone };
-      dotGeom.push(periodDot);
-    }
-    // Draw active highlights
-    if (coll){
-      for (const id of active){
-        const t = id==='period' && periodDot? periodDot.tone : coll.tones.find(tt=>tt.id===id);
-        if(!t) continue;
-        let x: number; if(id==='period' && periodDot) x = periodDot.x; else x = paddingX + (t.posCents / coll.periodCents) * innerW;
-        ctx.beginPath(); ctx.arc(x, y, 18, 0, Math.PI*2); ctx.strokeStyle='rgba(255,255,255,0.35)'; ctx.lineWidth=2; ctx.stroke();
-      }
-    }
+  const draw = ()=>{ const ctx = canvas.getContext('2d')!; const w=canvas.width, h=canvas.height; ctx.clearRect(0,0,w,h); ctx.fillStyle='#0d1428'; ctx.fillRect(0,0,w,h); if(!coll) return; dotGeom=[]; periodDot=null; const mid=Math.round(h*0.5); const innerW = w - paddingX*2; const y=mid; ctx.strokeStyle='#263864'; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(8, mid); ctx.lineTo(w-8, mid); ctx.stroke(); const r=DOT_BASE_R; const multiGen = isMultiGen(coll); const unisonTone = coll.tones.find(t=> t.id==='0'); const roots = getRootsMeta(coll); const { groupIndex } = buildGroups(coll);
+    for (const tone of coll.tones){ if(unisonTone && tone.id===unisonTone.id) continue; const x = paddingX + (tone.posCents / coll.periodCents) * innerW; const label = computeLabel(tone, roots, multiGen); const genNumMatch = tone.id.split('-')[0].match(/^g(\d+)$/); const genNum = genNumMatch? parseInt(genNumMatch[1],10):1; const isUniversal = tone.id === '0'; const isPrimary = isUniversal || genNum === 1; const palette = GEN_COLORS[(genNum-1) % GEN_COLORS.length]; // background emphasis ring
+      if(isPrimary){ ctx.beginPath(); ctx.arc(x,y,r*2.2,0,Math.PI*2); ctx.fillStyle='rgba(122,162,255,0.08)'; ctx.fill(); } else { ctx.beginPath(); ctx.arc(x,y,r*2.2,0,Math.PI*2); ctx.fillStyle='rgba(255,170,122,0.08)'; ctx.fill(); }
+      drawToneDot(ctx, { x,y,r, palette });
+      let labelY = y - 10; const gi: any = groupIndex.get(tone.id); if(gi && gi.size>1){ const delta = gi.idx - gi.base; labelY = (y - 10) + delta * LABEL_STACK_SPACING; }
+      drawLabel(ctx, { x, y: labelY, text: label, color: palette.label });
+      const mergedIds: string[] | undefined = (tone as any).mergedIds; if(mergedIds && mergedIds.length){ for(const mid of mergedIds){ const gi2: any = groupIndex.get(mid); if(!gi2) continue; const label2 = computeLabel({ id: mid, index:0, posCents: tone.posCents, cents: tone.cents, freqHz: tone.freqHz } as Tone, roots, multiGen); const genNumMatch2 = mid.split('-')[0].match(/^g(\d+)$/); const genNum2 = genNumMatch2? parseInt(genNumMatch2[1],10):1; const isUniversal2 = mid === '0'; let labelY2 = y - 10; if(gi2 && gi2.size>1){ const delta2 = gi2.idx - gi2.base; labelY2 = (y - 10) + delta2 * LABEL_STACK_SPACING; } const palette2 = GEN_COLORS[(genNum2-1) % GEN_COLORS.length]; drawLabel(ctx, { x, y: labelY2, text: label2, color: isUniversal2 ? '#ffffff' : palette2.label }); } }
+      dotGeom.push({ x, y, r:r+2, tone }); }
+    if(unisonTone){ const tone = unisonTone; const x = paddingX + (tone.posCents / coll.periodCents) * innerW; drawUnisonDot(ctx, { x,y,r }); let labelY = y - 10; const gi: any = groupIndex.get(tone.id); if(gi && gi.size>1){ const delta = gi.idx - gi.base; labelY = (y - 10) + delta * LABEL_STACK_SPACING; } drawLabel(ctx, { x, y: labelY, text: '0', color: '#ffffff' }); const mergedIds: string[] | undefined = (tone as any).mergedIds; if(mergedIds && mergedIds.length){ for(const mid of mergedIds){ const gi2: any = groupIndex.get(mid); if(!gi2) continue; const label2 = computeLabel({ id: mid, index:0, posCents: tone.posCents, cents: tone.cents, freqHz: tone.freqHz } as Tone, roots, multiGen); const genNumMatch2 = mid.split('-')[0].match(/^g(\d+)$/); const genNum2 = genNumMatch2? parseInt(genNumMatch2[1],10):1; const isUniversal2 = mid === '0'; let labelY2 = y - 10; if(gi2 && gi2.size>1){ const delta2 = gi2.idx - gi2.base; labelY2 = (y - 10) + delta2 * LABEL_STACK_SPACING; } const palette2b = GEN_COLORS[(genNum2-1) % GEN_COLORS.length]; drawLabel(ctx, { x, y: labelY2, text: label2, color: isUniversal2? '#ffffff' : palette2b.label }); } } dotGeom.push({ x, y, r:r+2, tone }); }
+    if(unisonTone){ const periodX = paddingX + innerW; const periodFreq = unisonTone.freqHz * Math.pow(2, coll.periodCents/1200); const periodTone: Tone = { id: 'period', index: unisonTone.index + 1, posCents: coll.periodCents, cents: coll.periodCents, freqHz: periodFreq, label: 'P' }; drawPeriodDot(ctx, { x: periodX, y, r }); drawLabel(ctx, { x: periodX, y: y-10, text: 'P', color: '#ffffff' }); periodDot = { x: periodX, y, r: r+3, tone: periodTone }; dotGeom.push(periodDot); }
+    if (coll){ for (const id of active){ const t = id==='period' && periodDot? periodDot.tone : coll.tones.find(tt=>tt.id===id); if(!t) continue; let x: number = id==='period' && periodDot? periodDot.x : paddingX + (t.posCents / coll.periodCents) * innerW; drawHighlight(ctx, { x, y }); } }
   };
 
   const pick = (clientX:number, clientY:number)=>{ const rect=canvas.getBoundingClientRect(); const dpr=Math.max(1,window.devicePixelRatio||1); const x=(clientX-rect.left)*dpr; const y=(clientY-rect.top)*dpr; let best: Tone|null=null, bestD=Infinity; for (const g of dotGeom){ const dx=x-g.x, dy=y-g.y; const d2=dx*dx+dy*dy; const r2=(g.r*Math.max(1,dpr))**2; if(d2<=r2 && d2<bestD){ best=g.tone; bestD=d2; } } return best; };
 
   const offScale = on('scale/update', ({ coll: c })=>{ coll=c; active.clear(); resize(); });
-  const offSel   = on('tone/select', ({ id })=>{ /* ignore persistent selection */ draw(); });
-  const offOn = on('tone/noteOn', ({ id })=>{ active.add(id); draw(); });
-  const offOff = on('tone/noteOff', ({ id })=>{ active.delete(id); draw(); });
-  // Mouse interaction: play only while button held unless sustain pedal active
-  let pointerDown = false;
-  let pointerIds = new Set<string>();
-  const pedalMouse: Set<string> = (window as any).__pedalMouseIds ?? new Set();
-  const noteOnAt = (clientX:number, clientY:number)=>{ const t = pick(clientX, clientY); if(!t||!coll) return false; const id = t.id; const toneIndex = coll.tones.indexOf(t); const sustain = !!(window as any).sustainPedal; if(!sustain){
-      for (const old of [...pointerIds]){ if(old!==id) releaseId(old); }
-      pointerIds.clear();
-    }
-    const shift = (window as any).periodShift||0; const mult = Math.pow(2, (shift * coll.periodCents)/1200);
-    if(!active.has(id)){ active.add(id); emit('tone/select', { id }); emit('tone/noteOn', { id, freqHz: t.freqHz * mult }); if(sustain) pedalMouse.add(id); }
-    pointerIds.add(id); draw(); return true; };
-  const releaseId = (id:string)=>{ if(active.has(id)){ active.delete(id); emit('tone/noteOff', { id }); pedalMouse.delete(id); pointerIds.delete(id); } };
-  const noteOffAt = (clientX:number, clientY:number)=>{ const t = pick(clientX, clientY); if(!t||!coll) return; releaseId(t.id); draw(); };
-  canvas.addEventListener('pointerdown', (e)=>{ if(e.button!==0) return; pointerDown=true; pointerIds.clear(); noteOnAt(e.clientX,e.clientY); });
-  canvas.addEventListener('pointermove', (e)=>{ if(!pointerDown) return; if(e.buttons===0){ pointerDown=false; return; }
-    const before = new Set(pointerIds);
-    const hit = noteOnAt(e.clientX,e.clientY);
-    const sustain = !!(window as any).sustainPedal;
-    if(!sustain){
-      // If not over any note now, release all previous; else release those not the current one
-      if(!hit){ for(const id of [...before]) releaseId(id); }
-      else { for (const id of [...before]) if(!pointerIds.has(id)) releaseId(id); }
-    }
-  });
-  canvas.addEventListener('pointerleave', ()=>{ if(!pointerDown) return; const sustain = !!(window as any).sustainPedal; if(!sustain){ for(const id of [...pointerIds]) releaseId(id); pointerIds.clear(); draw(); } });
-  window.addEventListener('pointerup', ()=>{ if(!pointerDown) return; pointerDown=false; const sustain = !!(window as any).sustainPedal; if(!sustain){ for (const id of [...pointerIds]) releaseId(id); pointerIds.clear(); draw(); } else { // add any remaining to pedal set for later release
-    for (const id of pointerIds) pedalMouse.add(id);
-    pointerIds.clear();
-    } });
-  canvas.addEventListener('contextmenu', e=>{ e.preventDefault(); });
+  const offSel   = on('tone/select', ({ id })=>{ active.add(id); draw(); });
+  const offOn    = on('tone/noteOn', ({ id })=>{ active.add(id); draw(); });
+  const offOff   = on('tone/noteOff', ({ id })=>{ active.delete(id); draw(); });
+
+  const detachPointer = attachPointerController({ canvas, getColl: ()=> coll, pick: (x,y)=> pick(x,y), onNoteOn: (id, freqHz)=>{ emit('tone/select', { id }); emit('tone/noteOn', { id, freqHz }); active.add(id); draw(); }, onNoteOff: (id)=>{ emit('tone/noteOff', { id }); active.delete(id); draw(); } });
+
   window.addEventListener('resize', resize, { passive:true });
   resize();
-  return ()=>{ offScale(); offSel(); offOn(); offOff(); };
+  return ()=>{ offScale(); offSel(); offOn(); offOff(); detachPointer(); window.removeEventListener('resize', resize); };
 }
