@@ -8,7 +8,7 @@
 // Each produces a ToneCollection containing N tones spanning [0, period)
 // excluding the duplicated period end-point (like standard ED scales).
 
-import { Interval, ToneCollection, Tone, intervalToCents, centsToHz } from './tuning';
+import { Interval, ToneCollection, Tone, intervalToCents, centsToHz, toRatio, ratioCentsCached } from './tuning';
 
 export type EqualDivisionKind = 'log' | 'otonal' | 'utonal';
 
@@ -45,32 +45,64 @@ export function buildEqualDivisions(opts: EqualDivisionOptions): ToneCollection 
       tones.push({ id: `${idPrefix}-${k}`, index: k, posCents, cents: centsAbs, freqHz, label: labelGenerator?.(k, N) });
     }
   } else if (kind === 'otonal') {
-    // Arithmetic in frequency space: linear interpolation between root & period
-    const delta = (periodFreq - freqRoot) / N; // size of one arithmetic slice
-    for (let k = 0; k < N; k++) {
-      if(k===0) continue;
-      const f = freqRoot + k * delta;
-      const ratio = f / freqRoot; // >0
-      let posCents = 1200 * (Math.log(ratio) / Math.log(2));
-      // Guard against possible floating rounding just reaching period
-      if (posCents >= periodCents) posCents -= periodCents;
-      const centsAbs = posCents; // relative root spiral not extended beyond 1 period here
-      tones.push({ id: `${idPrefix}-${k}`, index: k, posCents, cents: centsAbs, freqHz: f, label: labelGenerator?.(k, N) });
-    }
+      // Arithmetic in frequency: f_k = f0 + (fP - f0) * k / N
+      const delta = (periodFreq - freqRoot) / N;
+      const periodIsRatio = period.kind === 'ratio';
+      const pr = (period as any).ratio;
+      const n: bigint = periodIsRatio ? pr.n : 0n;
+      const d: bigint = periodIsRatio ? pr.d : 0n;
+      const bigN = BigInt(N);
+      for (let k = 1; k < N; k++) {
+        let f = freqRoot + k * delta;
+        let posCents: number; let centsAbs: number; let rRatio: any = undefined;
+        if(periodIsRatio){
+          // ratio_k = (d*N + (n-d)*k) / (d*N)  (reduced via toRatio)
+          const num = d * bigN + (n - d) * BigInt(k);
+          const den = d * bigN;
+          const rr = toRatio(num, den);
+          posCents = ratioCentsCached(rr);
+          centsAbs = posCents;
+          rRatio = rr;
+          // derive f from root * ratio (ensure numerical consistency)
+          f = freqRoot * Math.pow(2, posCents/1200);
+        } else {
+          const ratio = f / freqRoot;
+          posCents = 1200 * Math.log2(ratio);
+          if(posCents >= periodCents) posCents -= periodCents;
+          centsAbs = posCents;
+        }
+        tones.push({ id: `${idPrefix}-otonal-${k}`, index: k, posCents, cents: centsAbs, freqHz: f, ...(rRatio? { ratio: rRatio }: {}), label: labelGenerator?.(k, N) });
+      }
   } else { // 'utonal'
-    // Arithmetic in reciprocal frequency: linear in 1/f between 1/root and 1/period
+    // Arithmetic in reciprocal frequency: 1/f_k = 1/f0 + (1/fP - 1/f0) * k / N
     const invRoot = 1 / freqRoot;
-    const invPeriod = 1 / periodFreq; // smaller than invRoot
+    const invPeriod = 1 / periodFreq; // smaller than invRoot (since fP > f0)
     const deltaInv = (invPeriod - invRoot) / N;
-    for (let k = 0; k < N; k++) {
-      if(k===0) continue;
-      const inv = invRoot + k * deltaInv; // 1/f
-      const f = 1 / inv;
-      const ratio = f / freqRoot;
-      let posCents = 1200 * (Math.log(ratio) / Math.log(2));
-      if (posCents >= periodCents) posCents -= periodCents;
-      const centsAbs = posCents;
-      tones.push({ id: `${idPrefix}-${k}`, index: k, posCents, cents: centsAbs, freqHz: f, label: labelGenerator?.(k, N) });
+    const periodIsRatio = period.kind === 'ratio';
+    const pr = (period as any).ratio;
+    const n: bigint = periodIsRatio ? pr.n : 0n;
+    const d: bigint = periodIsRatio ? pr.d : 0n;
+    const bigN = BigInt(N);
+    for (let k = 1; k < N; k++) {
+      let inv = invRoot + k * deltaInv; // 1/f
+      let f = 1 / inv;
+      let posCents: number; let centsAbs: number; let rRatio: any = undefined;
+      if(periodIsRatio){
+        // ratio_k = (n*N) / (n*N + (d-n)*k)
+        const num = n * bigN;
+        const den = n * bigN + (d - n) * BigInt(k);
+        const rr = toRatio(num, den);
+        posCents = ratioCentsCached(rr);
+        centsAbs = posCents;
+        rRatio = rr;
+        f = freqRoot * Math.pow(2, posCents/1200);
+      } else {
+        const ratio = f / freqRoot;
+        posCents = 1200 * Math.log2(ratio);
+        if (posCents >= periodCents) posCents -= periodCents;
+        centsAbs = posCents;
+      }
+      tones.push({ id: `${idPrefix}-utonal-${k}`, index: k, posCents, cents: centsAbs, freqHz: f, ...(rRatio? { ratio: rRatio }: {}), label: labelGenerator?.(k, N) });
     }
   }
 

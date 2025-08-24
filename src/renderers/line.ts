@@ -95,7 +95,15 @@ export function mountLine(canvas: HTMLCanvasElement){
       let edTones = coll.tones.filter(t=> t.id.startsWith('ed-'));
       if(edTones.length === 0){
         const cfg = (coll as any).__edConfig; if(cfg){
-          const N = Math.max(1, cfg.divisions|0); const step = coll.periodCents / N; const rootFreq = coll.tones.find(t=> t.id==='0')?.freqHz || 1; edTones = [] as any; for(let k=1;k<N;k++){ const pc = k*step; edTones.push({ id:`ed-${k}`, index:k, posCents:pc, cents:pc, freqHz: rootFreq * Math.pow(2, pc/1200) }); }
+          const N = Math.max(1, cfg.divisions|0); const kind = cfg.kind; const periodCents = coll.periodCents; const rootFreq = coll.tones.find(t=> t.id==='0')?.freqHz || 1; const periodFreq = rootFreq * Math.pow(2, periodCents/1200);
+          const pushTone = (k:number, pc:number)=>{ const freq = rootFreq * Math.pow(2, pc/1200); edTones.push({ id:`ed-${k}`, index:k, posCents:pc, cents:pc, freqHz: freq }); };
+          if(kind==='log'){
+            const step = periodCents / N; for(let k=1;k<N;k++){ pushTone(k, k*step); }
+          } else if(kind==='otonal'){
+            for(let k=1;k<N;k++){ const f = rootFreq + (periodFreq - rootFreq)*(k/N); const ratio = f/rootFreq; const cents = 1200*Math.log2(ratio); const pc = ((cents % periodCents)+periodCents)%periodCents; pushTone(k, pc); }
+          } else { // utonal
+            const invRoot = 1/rootFreq; const invPeriod = 1/periodFreq; for(let k=1;k<N;k++){ const inv = invRoot + (invPeriod - invRoot)*(k/N); const f = 1/inv; const ratio = f/rootFreq; const cents = 1200*Math.log2(ratio); const pc = ((cents % periodCents)+periodCents)%periodCents; pushTone(k, pc); }
+          }
         }
       }
       ctx.save(); ctx.strokeStyle='rgba(255,255,255,0.12)'; ctx.lineWidth=1;
