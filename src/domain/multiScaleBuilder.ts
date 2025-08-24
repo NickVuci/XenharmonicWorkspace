@@ -66,6 +66,9 @@ function rotateCollection(coll: ToneCollection, rootIdx: number, p: MultiBuildPa
   }
   rootTone.cents = 0; rootTone.posCents = 0; rootTone.freqHz = p.refHz;
   coll.tones.sort((a,b)=> a.posCents - b.posCents);
+  // IMPORTANT: normalize ratios relative to the new rotated root so pitch analysis reflects rotation
+  // (single-generator builder already did this inside its rotate; multi-generator path lacked it).
+  normalizeRatios(coll, rootTone, p.periodInterval);
 }
 
 function normalizeRatios(coll: ToneCollection, rootTone: Tone, periodInterval: Interval){
