@@ -4,7 +4,7 @@ import { computeLabel, getRootsMeta, isMultiGen } from './shared';
 import { extrapolateInterval } from '../domain/extrapolate';
 import { drawLabel, drawHighlight, DOT_BASE_R, drawUnisonDot } from './drawUtil';
 
-interface NodeGeom { x:number; y:number; r:number; tone: Tone; }
+interface NodeGeom { x:number; y:number; r:number; tone: Tone; gx?:number; gy?:number; }
 
 export function mountLattice(canvas: HTMLCanvasElement){
   let coll: ToneCollection | null = null;
@@ -375,14 +375,14 @@ export function mountLattice(canvas: HTMLCanvasElement){
               }
               drawLabel(ctx,{ x, y: y-(drawR+6), text, color: isActual? '#ecf6ff':'#c7d8e9', baseline:'middle'});
             }
-            if(isActual && tone){ nodes.push({ x, y, r: drawR+2, tone }); }
+            if(isActual && tone){ nodes.push({ x, y, r: drawR+2, tone, gx, gy }); }
           }
         }
       } else {
         // Original rendering of only provided generator tones
         for(const t of tones){
           if(t.id==='0'){
-            const x = cx; const y = cy; drawUnisonDot(ctx,{x,y,r}); if(cell>55){ drawLabel(ctx,{x, y: y-(r+6), text: labelFor(t), color:'#d4e6ff', baseline:'middle'}); } nodes.push({ x, y, r: r+2, tone: t }); continue;
+            const x = cx; const y = cy; drawUnisonDot(ctx,{x,y,r}); if(cell>55){ drawLabel(ctx,{x, y: y-(r+6), text: labelFor(t), color:'#d4e6ff', baseline:'middle'}); } nodes.push({ x, y, r: r+2, tone: t, gx:0, gy:0 }); continue;
           }
           const [prefix, stepStr] = t.id.split('-');
           if(!/^g\d+$/.test(prefix)) continue;
@@ -405,7 +405,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
           ctx.fillStyle = prefix==='g1'? '#7aa2ff' : (prefix==='g2'? '#ffb37a' : '#9fb0c9');
           ctx.fill(); ctx.strokeStyle='#17202e'; ctx.lineWidth=1.1; ctx.stroke();
           if(cell>55){ drawLabel(ctx,{ x, y: y-(r+6), text: labelFor(t), color:'#d4e6ff', baseline:'middle'}); }
-          nodes.push({ x, y, r: r+2, tone: t });
+          nodes.push({ x, y, r: r+2, tone: t, gx, gy });
         }
       }
   } else if(inputMode==='equal-division') {
@@ -455,11 +455,11 @@ export function mountLattice(canvas: HTMLCanvasElement){
             drawLabel(ctx,{ x, y: y-(rUni+6), text, color:'#e5f3ff', baseline:'middle'});
           }
           const tone = edMap.get(posWrapped) || edTones[0];
-          if(tone) nodes.push({ x, y, r: rUni+2, tone });
+          if(tone) nodes.push({ x, y, r: rUni+2, tone, gx, gy });
         }
       }
   } else {
-      // Single generator mapped lattice: offset remaps horizontal index via gxMapped = gx + gy*offset
+      // Single generator mapped lattice
       const targetGen = (inputMode==='single-gen') ? inputSingleGen : 'g1';
       const genTonesArr = tones.filter(t=> t.id==='0' || t.id.startsWith(targetGen+'-'));
       const rootShiftLocal = roots[targetGen] || 0;
@@ -480,14 +480,17 @@ export function mountLattice(canvas: HTMLCanvasElement){
           if(isUnison){ drawUnisonDot(ctx,{x,y,r}); }
           else { ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle='#7aa2ff'; ctx.fill(); ctx.strokeStyle='#17202e'; ctx.lineWidth=1.1; ctx.stroke(); }
           if(cell>55){ drawLabel(ctx,{ x, y: y-(r+6), text: labelFor(tone), color:'#d4e6ff', baseline:'middle'}); }
-          nodes.push({ x, y, r: r+2, tone });
+          nodes.push({ x, y, r: r+2, tone, gx:gxMapped, gy });
         }
       }
     }
     if(inputMode==='equal-division'){
-      // Collect active ED step indices
+      // Collect active ED step indices; treat '0' (unison) as alias of 'ed-0'
       const stepSet = new Set<number>();
-      for(const id of active){ const m = id.match(/^ed-(\d+)$/); if(m){ stepSet.add(parseInt(m[1],10)); } }
+      for(const id of active){
+        if(id === '0') { stepSet.add(0); continue; }
+        const m = id.match(/^ed-(\d+)$/); if(m){ stepSet.add(parseInt(m[1],10)); }
+      }
       if(stepSet.size){
         for(const n of nodes){ const m = n.tone.id.match(/^ed-(\d+)$/); if(m && stepSet.has(parseInt(m[1],10))){ drawHighlight(ctx,{ x:n.x, y:n.y }); } }
       } else {
@@ -502,9 +505,28 @@ export function mountLattice(canvas: HTMLCanvasElement){
   function pick(x:number,y:number){ for(const n of nodes){ const dx=x-n.x, dy=y-n.y; if(dx*dx+dy*dy <= n.r*n.r) return n; } return null; }
   function toCanvas(e: MouseEvent){ const r = canvas.getBoundingClientRect(); return { x:(e.clientX-r.left)*dpr, y:(e.clientY-r.top)*dpr }; }
   let downNode: NodeGeom | null = null;
-  canvas.addEventListener('mousedown', e=>{ if(e.button!==0) return; const {x,y}=toCanvas(e); const n=pick(x,y); if(n){ downNode=n; emit('tone/select',{id:n.tone.id}); emit('tone/noteOn',{id:n.tone.id, freqHz: n.tone.freqHz}); }});
-  window.addEventListener('mouseup', ()=>{ if(downNode){ emit('tone/noteOff',{id:downNode.tone.id}); downNode=null; }});
-  canvas.addEventListener('mouseleave', ()=>{ if(downNode){ emit('tone/noteOff',{id:downNode.tone.id}); downNode=null; }});
+  let triadActive: string[] = [];
+  function playTriad(ids: string[]){
+    triadActive = ids;
+    for(const id of ids){ const n = nodes.find(nn=> nn.tone.id===id); if(n){ emit('tone/select',{id:n.tone.id}); emit('tone/noteOn',{id:n.tone.id, freqHz:n.tone.freqHz}); } }
+  }
+  function stopTriad(){ for(const id of triadActive){ emit('tone/noteOff',{id}); } triadActive=[]; }
+  canvas.addEventListener('mousedown', e=>{
+    if(e.button!==0) return; const {x,y}=toCanvas(e); const n=pick(x,y);
+    if(n){ downNode=n; emit('tone/select',{id:n.tone.id}); emit('tone/noteOn',{id:n.tone.id, freqHz: n.tone.freqHz}); return; }
+    if(mode==='triangular'){
+      const cx = canvas.width/2; const cy = canvas.height/2; const cell = 70 * dpr * zoom; const sqrt3=Math.sqrt(3);
+      const dx = (x - cx)/cell; const gyf = ( (y - cy) / (sqrt3/2*cell) ); const gxf = dx - 0.5*gyf;
+      const i = Math.floor(gxf); const j = Math.floor(gyf); const fx = gxf - i; const fy = gyf - j;
+      const tri = (fx + fy <= 1) ? [[i,j],[i+1,j],[i,j+1]] : [[i+1,j],[i+1,j+1],[i,j+1]];
+      const cornerIds: string[] = [];
+      for(const [gxI,gyI] of tri){ const node = nodes.find(nn=> nn.gx===gxI && nn.gy===gyI); if(node){ cornerIds.push(node.tone.id); } }
+      const uniq = Array.from(new Set(cornerIds));
+      if(uniq.length===3){ playTriad(uniq); }
+    }
+  });
+  window.addEventListener('mouseup', ()=>{ if(downNode){ emit('tone/noteOff',{id:downNode.tone.id}); downNode=null; } if(triadActive.length) stopTriad(); });
+  canvas.addEventListener('mouseleave', ()=>{ if(downNode){ emit('tone/noteOff',{id:downNode.tone.id}); downNode=null; } if(triadActive.length) stopTriad(); });
 
   const offScale = on('scale/update', ({ coll: c })=>{ coll=c; parseOffset(); requestDraw(); });
   const offSel = on('tone/select', ({ id })=>{ active.add(id); requestDraw(); });
