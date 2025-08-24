@@ -1,9 +1,7 @@
 import type { ToneCollection, Tone } from '../core/tuning';
-import { toRatio } from '../core/tuning';
 import { on, emit } from '../bus';
 import { computeLabel, getRootsMeta, isMultiGen } from './shared';
 import { drawLabel, drawHighlight, DOT_BASE_R, drawUnisonDot } from './drawUtil';
-import { parseInterval, intervalToCents } from '../domain/intervals';
 
 interface NodeGeom { x:number; y:number; r:number; tone: Tone; }
 
@@ -14,8 +12,8 @@ export function mountLattice(canvas: HTMLCanvasElement){
   let mode: 'square' | 'triangular' = 'square';
   let zoom = 1;
   let nodes: NodeGeom[] = [];
-  let offsetText = '5/4';
-  let offsetCents: number | null = null;
+  let offsetText = '0'; // integer step reference into generated set when single generator (0 = aligned)
+  let offsetSteps = 0;  // parsed integer (can be negative)
 
   const parent = canvas.parentElement || document.body;
   if(getComputedStyle(parent).position === 'static'){ parent.style.position='relative'; }
@@ -25,28 +23,33 @@ export function mountLattice(canvas: HTMLCanvasElement){
     <button data-act="zoom-out" style="width:26px;height:26px;background:#1d2b46;color:#fff;border:1px solid #33485f;border-radius:4px;cursor:pointer">−</button>
     <button data-act="zoom-in" style="width:26px;height:26px;background:#1d2b46;color:#fff;border:1px solid #33485f;border-radius:4px;cursor:pointer">+</button>
     <button data-act="mode" style="height:26px;padding:0 6px;background:#263b5d;color:#fff;border:1px solid #33485f;border-radius:4px;cursor:pointer;font-size:11px" title="Toggle lattice geometry">Sq</button>
-    <input data-act="offset" value="5/4" title="Vertical offset (only used when no 2nd generator)" style="height:26px;width:56px;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;padding:0 4px;font-size:11px" />
+    <div style="display:flex;align-items:center;gap:2px;">
+      <button data-act="offset-dec" title="Decrease offset" style="width:20px;height:26px;background:#1a2538;color:#9fc3ff;border:1px solid #33485f;border-radius:4px;cursor:pointer;">▾</button>
+      <input data-act="offset" type="number" step="1" min="-64" max="64" value="0" title="Vertical offset step (only no 2nd generator, 0=center)" style="height:26px;width:52px;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;padding:0 4px;font-size:11px;text-align:center" />
+      <button data-act="offset-inc" title="Increase offset" style="width:20px;height:26px;background:#1a2538;color:#9fc3ff;border:1px solid #33485f;border-radius:4px;cursor:pointer;">▴</button>
+    </div>
   `;
   parent.appendChild(ui);
 
   function parseOffset(){
-    try {
-      const iv = parseInterval(offsetText, { kind:'ratio', ratio: toRatio(3n,2n) });
-      offsetCents = intervalToCents(iv);
-    } catch { offsetCents = null; }
+    const v = parseInt(offsetText,10);
+    offsetSteps = isFinite(v) ? v : 0;
+    if(offsetSteps < -128) offsetSteps = -128; if(offsetSteps > 128) offsetSteps = 128;
   }
   parseOffset();
 
   ui.addEventListener('click', e=>{
     const b = (e.target as HTMLElement).closest('button'); if(!b) return;
     const act = b.getAttribute('data-act');
-    if(act==='zoom-in'){ zoom = Math.min(4, zoom * 1.25); requestDraw(); }
-    else if(act==='zoom-out'){ zoom = Math.max(0.4, zoom / 1.25); requestDraw(); }
-    else if(act==='mode'){ mode = mode==='square' ? 'triangular' : 'square'; (b as HTMLButtonElement).textContent = mode==='square' ? 'Sq' : 'Tri'; requestDraw(); }
+  if(act==='zoom-in'){ zoom = Math.min(4, zoom * 1.25); requestDraw(); }
+  else if(act==='zoom-out'){ zoom = Math.max(0.4, zoom / 1.25); requestDraw(); }
+  else if(act==='mode'){ mode = mode==='square' ? 'triangular' : 'square'; (b as HTMLButtonElement).textContent = mode==='square' ? 'Sq' : 'Tri'; requestDraw(); }
+  else if(act==='offset-inc'){ const inp = ui.querySelector<HTMLInputElement>('input[data-act="offset"]'); if(inp){ inp.value = String(parseInt(inp.value||'0',10)+1); offsetText=inp.value; parseOffset(); requestDraw(); } }
+  else if(act==='offset-dec'){ const inp = ui.querySelector<HTMLInputElement>('input[data-act="offset"]'); if(inp){ inp.value = String(parseInt(inp.value||'0',10)-1); offsetText=inp.value; parseOffset(); requestDraw(); } }
   });
   ui.addEventListener('change', e=>{
     const inp = (e.target as HTMLElement).closest('input[data-act="offset"]') as HTMLInputElement | null;
-    if(inp){ offsetText = inp.value.trim() || '5/4'; parseOffset(); requestDraw(); }
+  if(inp){ offsetText = inp.value.trim() || '0'; parseOffset(); requestDraw(); }
   });
 
   function resize(){
@@ -75,10 +78,11 @@ export function mountLattice(canvas: HTMLCanvasElement){
     ctx.fillStyle = '#0d1428'; ctx.fillRect(0,0,canvas.width,canvas.height);
     nodes = [];
     if(!coll) return;
-    const tones = coll.tones.filter(t=> !t.id.startsWith('ed-'));
-    const hasG2 = tones.some(t=> t.id.startsWith('g2-'));
-    const offsetInp = ui.querySelector<HTMLInputElement>('input[data-act="offset"]')!;
-    offsetInp.style.display = hasG2 ? 'none' : '';
+  const tones = coll.tones.filter(t=> !t.id.startsWith('ed-'));
+  const hasG2 = tones.some(t=> t.id.startsWith('g2-'));
+  const offsetInp = ui.querySelector<HTMLInputElement>('input[data-act="offset"]')!;
+  offsetInp.style.display = hasG2 ? 'none' : '';
+  if(!hasG2) parseOffset();
 
     const cx = canvas.width/2; const cy = canvas.height/2;
     const sqrt3 = Math.sqrt(3);
@@ -91,34 +95,100 @@ export function mountLattice(canvas: HTMLCanvasElement){
       const rowsUp = Math.ceil(cy / cell)+2, rowsDown = Math.ceil((canvas.height-cy)/cell)+2;
       for(let j=-rowsUp;j<=rowsDown;j++){ const y = cy + j*cell; ctx.moveTo(0,y); ctx.lineTo(canvas.width,y); }
     } else {
-      const exx = cell, exy = 0; const eyx = cell/2, eyy = -cell*sqrt3/2;
-      const cols = Math.ceil(canvas.width / cell)+4; const rows = Math.ceil(canvas.height / (cell*sqrt3/2))+6;
-      for(let k=-rows;k<=rows;k++){ // constant k2
-        const p1x = cx + (-cols)*exx + k*eyx; const p1y = cy + (-cols)*exy + k*eyy;
-        const p2x = cx + (cols)*exx + k*eyx; const p2y = cy + (cols)*exy + k*eyy; ctx.moveTo(p1x,p1y); ctx.lineTo(p2x,p2y); }
-      for(let k=-cols;k<=cols;k++){ // constant k1
-        const p1x = cx + k*exx + (-rows)*eyx; const p1y = cy + k*exy + (-rows)*eyy;
-        const p2x = cx + k*exx + (rows)*eyx; const p2y = cy + k*exy + (rows)*eyy; ctx.moveTo(p1x,p1y); ctx.lineTo(p2x,p2y); }
-      for(let k=-cols;k<=cols;k++){ // ex-ey
-        const p1x = cx + k*(exx-eyx) + (-rows)*eyx; const p1y = cy + k*(exy-eyy) + (-rows)*eyy;
-        const p2x = cx + k*(exx-eyx) + (rows)*eyx; const p2y = cy + k*(exy-eyy) + (rows)*eyy; ctx.moveTo(p1x,p1y); ctx.lineTo(p2x,p2y); }
+      // Equilateral triangular grid: three families of parallel lines
+      const exx = cell, exy = 0;               // a = (1,0)
+      const eyx = cell/2, eyy = -cell*sqrt3/2; // b = (1/2,-√3/2)
+      // Axial integer coordinate ranges (i,j)
+      const N = Math.ceil(canvas.width / cell)+4;
+      const M = Math.ceil(canvas.height / (cell*sqrt3/2))+4;
+      // Family 1: j constant (vary i)
+      for(let j=-M; j<=M; j++){
+        const iMin = -N, iMax = N;
+        const x1 = cx + (iMin*exx + j*eyx); const y1 = cy + (iMin*exy + j*eyy);
+        const x2 = cx + (iMax*exx + j*eyx); const y2 = cy + (iMax*exy + j*eyy);
+        ctx.moveTo(x1,y1); ctx.lineTo(x2,y2);
+      }
+      // Family 2: i constant (vary j)
+      for(let i=-N; i<=N; i++){
+        const jMin = -M, jMax = M;
+        const x1 = cx + (i*exx + jMin*eyx); const y1 = cy + (i*exy + jMin*eyy);
+        const x2 = cx + (i*exx + jMax*eyx); const y2 = cy + (i*exy + jMax*eyy);
+        ctx.moveTo(x1,y1); ctx.lineTo(x2,y2);
+      }
+      // Family 3: i + j = k constant (diagonals forming triangles)
+      const kMin = -N - M, kMax = N + M;
+      for(let k=kMin; k<=kMax; k++){
+        // i ranges where j = k - i within [-M, M]
+        let iStart = Math.max(-N, k - M);
+        let iEnd = Math.min(N, k + M);
+        if(iStart > iEnd) continue;
+        const jStart = k - iStart;
+        const jEnd = k - iEnd;
+        const x1 = cx + (iStart*exx + jStart*eyx); const y1 = cy + (iStart*exy + jStart*eyy);
+        const x2 = cx + (iEnd*exx + jEnd*eyx); const y2 = cy + (iEnd*exy + jEnd*eyy);
+        ctx.moveTo(x1,y1); ctx.lineTo(x2,y2);
+      }
     }
     ctx.stroke();
 
-    // Prepare tone nodes (playable). They occupy discrete (gx,gy) derived from ids.
+    // Prepare nodes
     const roots = getRootsMeta(coll); const multi = isMultiGen(coll);
     const r = DOT_BASE_R * dpr * Math.min(1.6, Math.max(0.55, cell/70));
-    for(const t of tones){
-      const { gx, gy } = deriveCoords(t); if(!isFinite(gx)||!isFinite(gy)) continue;
-      const tx = mode==='square' ? gx : (gx + 0.5*gy);
-      const tyUnits = mode==='square' ? gy : (-sqrt3/2)*gy;
-      const x = cx + tx*cell; const y = cy - tyUnits*cell;
-      if(x < -r || x > canvas.width + r || y < -r || y > canvas.height + r) continue;
-      const isUnison = t.id==='0';
-      if(isUnison){ drawUnisonDot(ctx, { x, y, r }); }
-      else { ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle = t.id.startsWith('g1-')? '#7aa2ff' : (t.id.startsWith('g2-')? '#ffb37a' : '#9fb0c9'); ctx.fill(); ctx.strokeStyle='#17202e'; ctx.lineWidth=1.1; ctx.stroke(); }
-      if(cell > 55){ const label = computeLabel(t, roots, multi); drawLabel(ctx, { x, y: y - (r+6), text: label, color:'#d4e6ff', baseline:'middle' }); }
-      nodes.push({ x, y, r: r+2, tone: t });
+    nodes = [];
+    if(hasG2){
+      // Multi-generator: use existing deriveCoords
+      for(const t of tones){
+        const { gx, gy } = deriveCoords(t); if(!isFinite(gx)||!isFinite(gy)) continue;
+        const tx = mode==='square' ? gx : (gx + 0.5*gy);
+        const tyUnits = mode==='square' ? gy : (-sqrt3/2)*gy;
+        const x = cx + tx*cell; const y = cy - tyUnits*cell;
+        if(x < -r || x > canvas.width + r || y < -r || y > canvas.height + r) continue;
+        const isUnison = t.id==='0';
+        if(isUnison){ drawUnisonDot(ctx, { x, y, r }); }
+        else { ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle = t.id.startsWith('g1-')? '#7aa2ff' : (t.id.startsWith('g2-')? '#ffb37a' : '#9fb0c9'); ctx.fill(); ctx.strokeStyle='#17202e'; ctx.lineWidth=1.1; ctx.stroke(); }
+        if(cell > 55){ const label = computeLabel(t, roots, multi); drawLabel(ctx, { x, y: y - (r+6), text: label, color:'#d4e6ff', baseline:'middle' }); }
+        nodes.push({ x, y, r: r+2, tone: t });
+      }
+    } else {
+      // Single generator with offset replication.
+      const g1Tones = tones.filter(t=> t.id==='0' || t.id.startsWith('g1-'));
+      // Determine horizontal indexing range present
+      const stepIndices = g1Tones.map(t=> t.id==='0'?0: parseInt(t.id.split('-')[1],10)||0);
+      const maxStep = Math.max(...stepIndices, 0);
+      const minStep = Math.min(...stepIndices, 0);
+      // Vertical extent: choose enough layers to fill canvas
+      const rowsNeeded = Math.ceil((canvas.height/2)/cell)+1;
+    for(let k2=-rowsNeeded; k2<=rowsNeeded; k2++){
+        for(const t of g1Tones){
+          const step = t.id==='0'?0: parseInt(t.id.split('-')[1],10)||0;
+          // Horizontal shift per layer in triangular mode using offsetSteps
+      let sGlobal = step + (mode==='triangular'? k2*offsetSteps : 0);
+          const tx = mode==='square'? sGlobal : (sGlobal + 0.0); // in triangular ex already includes shift
+          const tyUnits = mode==='square'? k2 : k2; // we transform below
+          let x:number, y:number;
+          if(mode==='square'){
+            x = cx + tx*cell; y = cy - tyUnits*cell;
+          } else { // triangular coordinates
+            const exx = cell, eyx = cell/2, eyy = -cell*Math.sqrt(3)/2; // ex=(1,0) ey=(1/2,-√3/2)
+            const px = tx*exx + k2*eyx; const py = k2*eyy; // note tx already includes shift
+            x = cx + px; y = cy + py; // py already negative upwards
+          }
+          if(x < -r || x > canvas.width + r || y < -r || y > canvas.height + r) continue;
+          // Only playable if base row (k2===0)
+            const playable = (k2===0);
+          if(playable){
+            const isUnison = t.id==='0';
+            if(isUnison){ drawUnisonDot(ctx, { x, y, r }); }
+            else { ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle = '#7aa2ff'; ctx.fill(); ctx.strokeStyle='#17202e'; ctx.lineWidth=1.1; ctx.stroke(); }
+            if(cell>55){ const label = computeLabel(t, roots, multi); drawLabel(ctx,{ x, y: y-(r+6), text: label, color:'#d4e6ff', baseline:'middle'}); }
+            nodes.push({ x, y, r: r+2, tone: t });
+          } else {
+            // Non-playable ghost node (smaller, hollow)
+            ctx.beginPath(); ctx.arc(x,y,r*0.7,0,Math.PI*2);
+            ctx.strokeStyle='rgba(200,220,255,0.25)'; ctx.lineWidth=1; ctx.stroke();
+          }
+        }
+      }
     }
     for(const id of active){ const n = nodes.find(nn=> nn.tone.id===id); if(n){ drawHighlight(ctx, { x:n.x, y:n.y }); } }
   }
