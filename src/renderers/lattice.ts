@@ -1,6 +1,7 @@
 import type { ToneCollection, Tone } from '../core/tuning';
 import { on, emit } from '../bus';
 import { computeLabel, getRootsMeta, isMultiGen } from './shared';
+import { extrapolateInterval } from '../domain/extrapolate';
 import { drawLabel, drawHighlight, DOT_BASE_R, drawUnisonDot } from './drawUtil';
 
 interface NodeGeom { x:number; y:number; r:number; tone: Tone; }
@@ -13,8 +14,12 @@ export function mountLattice(canvas: HTMLCanvasElement){
   let zoom = 1;
   let nodes: NodeGeom[] = [];
   let labelMode: 'ratio' | 'cents' = 'ratio';
+  let axisX = 'g1';
+  let axisY = 'g2';
+  let axisWrap: HTMLDivElement | null = null;
   let offsetText = '0'; // integer step reference into generated set when single generator (0 = aligned)
   let offsetSteps = 0;  // parsed integer (can be negative)
+  let showExtrap = true; // toggle for displaying extrapolated interval info
 
   const parent = canvas.parentElement || document.body;
   if(getComputedStyle(parent).position === 'static'){ parent.style.position='relative'; }
@@ -30,8 +35,46 @@ export function mountLattice(canvas: HTMLCanvasElement){
       <button data-act="offset-inc" title="Increase offset" style="width:20px;height:26px;background:#1a2538;color:#9fc3ff;border:1px solid #33485f;border-radius:4px;cursor:pointer;">▴</button>
     </div>
     <button data-act="labelmode" style="height:26px;padding:0 6px;background:#1d2b46;color:#d8ecff;border:1px solid #33485f;border-radius:4px;cursor:pointer;font-size:11px" title="Toggle label mode (ratio / cents)">R</button>
+    <button data-act="extrap" style="height:26px;padding:0 6px;background:#1d2b46;color:#cfe6ff;border:1px solid #33485f;border-radius:4px;cursor:pointer;font-size:11px" title="Toggle extrapolated interval labels">Ex</button>
   `;
   parent.appendChild(ui);
+
+  function ensureAxisSelectors(gPrefixes: string[]){
+    const need = gPrefixes.length > 2;
+    if(!need){ if(axisWrap){ axisWrap.style.display='none'; } return; }
+    if(!axisWrap){
+      axisWrap = document.createElement('div');
+      axisWrap.style.cssText = 'position:absolute; top:40px; right:6px; display:flex; flex-direction:column; gap:4px; background:#101a2b; padding:6px 8px; border:1px solid #2a3b52; border-radius:6px; z-index:11; backdrop-filter:blur(4px);';
+      axisWrap.innerHTML = `
+        <label style="display:flex;align-items:center;gap:4px;font:11px sans-serif;color:#b7c9e6;">X
+          <select data-act="axis-x" style="background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;"></select>
+        </label>
+        <label style="display:flex;align-items:center;gap:4px;font:11px sans-serif;color:#b7c9e6;">Y
+          <select data-act="axis-y" style="background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;"></select>
+        </label>`;
+      parent.appendChild(axisWrap);
+      axisWrap.addEventListener('change', e=>{
+        const sel = e.target as HTMLSelectElement;
+        if(sel.getAttribute('data-act')==='axis-x'){ axisX = sel.value; if(axisX===axisY){ axisY = gPrefixes.find(g=> g!==axisX) || axisY; } }
+        else if(sel.getAttribute('data-act')==='axis-y'){ axisY = sel.value; if(axisY===axisX){ axisX = gPrefixes.find(g=> g!==axisY) || axisX; } }
+        refreshAxisSelects(gPrefixes);
+        requestDraw();
+      });
+    }
+    axisWrap.style.display='flex';
+    refreshAxisSelects(gPrefixes);
+  }
+
+  function refreshAxisSelects(gPrefixes: string[]){
+    if(!axisWrap) return;
+  const sx = axisWrap.querySelector('select[data-act="axis-x"]') as HTMLSelectElement | null;
+  const sy = axisWrap.querySelector('select[data-act="axis-y"]') as HTMLSelectElement | null;
+    // Preserve current selections if still present, else default
+    if(!gPrefixes.includes(axisX)) axisX = gPrefixes[0];
+    if(!gPrefixes.includes(axisY) || axisY===axisX){ axisY = gPrefixes.find(g=> g!==axisX) || gPrefixes[0]; }
+  const mkOpts = (sel: HTMLSelectElement | null, current: string)=>{ if(!sel) return; sel.innerHTML = gPrefixes.map(g=> `<option value="${g}" ${g===current? 'selected':''}>${g}</option>`).join(''); };
+  mkOpts(sx, axisX); mkOpts(sy, axisY);
+  }
 
   function parseOffset(){
     const v = parseInt(offsetText,10);
@@ -49,6 +92,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
   else if(act==='offset-inc'){ const inp = ui.querySelector<HTMLInputElement>('input[data-act="offset"]'); if(inp){ inp.value = String(parseInt(inp.value||'0',10)+1); offsetText=inp.value; parseOffset(); requestDraw(); } }
   else if(act==='offset-dec'){ const inp = ui.querySelector<HTMLInputElement>('input[data-act="offset"]'); if(inp){ inp.value = String(parseInt(inp.value||'0',10)-1); offsetText=inp.value; parseOffset(); requestDraw(); } }
   else if(act==='labelmode'){ labelMode = labelMode==='ratio' ? 'cents' : 'ratio'; (b as HTMLButtonElement).textContent = labelMode==='ratio' ? 'R' : 'C'; requestDraw(); }
+  else if(act==='extrap'){ showExtrap = !showExtrap; (b as HTMLButtonElement).style.opacity = showExtrap ? '1' : '0.45'; requestDraw(); }
   });
   ui.addEventListener('change', e=>{
     const inp = (e.target as HTMLElement).closest('input[data-act="offset"]') as HTMLInputElement | null;
@@ -86,6 +130,9 @@ export function mountLattice(canvas: HTMLCanvasElement){
   const offsetInp = ui.querySelector<HTMLInputElement>('input[data-act="offset"]')!;
   offsetInp.style.display = hasG2 ? 'none' : '';
   if(!hasG2) parseOffset();
+  // Gather generator prefixes
+  const gPrefixes = Array.from(new Set(tones.map(t=> t.id.split('-')[0]).filter(p=> /^g\d+$/.test(p)))).sort((a,b)=> parseInt(a.slice(1),10)-parseInt(b.slice(1),10));
+  ensureAxisSelectors(gPrefixes);
 
     const cx = canvas.width/2; const cy = canvas.height/2;
     const sqrt3 = Math.sqrt(3);
@@ -150,33 +197,85 @@ export function mountLattice(canvas: HTMLCanvasElement){
     };
   const rootG1 = roots['g1'] || 0;
     if(hasG2){
-      // Multi-generator: shift each generator's coordinate by its root index so unison stays fixed
-      for(const t of tones){
-        let { gx, gy } = deriveCoords(t); if(!isFinite(gx)||!isFinite(gy)) continue;
-        if(t.id !== '0'){
-          const [prefix, stepStr] = t.id.split('-');
-          const rootShift = roots[prefix];
-          if(typeof rootShift === 'number' && !isNaN(rootShift)){
+      const pairMode = (gPrefixes.length > 2);
+      if(showExtrap){
+        // Build maps for actual tone chains on selected axes (for playability & highlighting)
+        const rootsMeta = roots;
+        const mapX = new Map<number, Tone>();
+        const mapY = new Map<number, Tone>();
+        let unison: Tone | undefined = tones.find(t=> t.id==='0');
+        for(const t of tones){
+          if(t.id==='0') continue;
+            const [pref, stepStr] = t.id.split('-');
+            if(!/^g\d+$/.test(pref)) continue;
+            if(pairMode && pref!==axisX && pref!==axisY) continue;
             const stepVal = parseInt(stepStr||'0',10)||0;
-            const adj = stepVal - rootShift;
-            if(prefix==='g1'){ gx = adj; /* gy unchanged */ }
-            else if(prefix==='g2'){ gy = adj; }
-            else if(/^g\d+$/.test(prefix)){
-              // For higher generators keep diagonal projection pattern based on adjusted step
-              const n = parseInt(prefix.slice(1),10);
-              gx = adj; gy = adj*(n-1);
+            const rootShift = rootsMeta[pref] || 0;
+            const rel = stepVal - rootShift;
+            if(pref===axisX) mapX.set(rel, t);
+            else if(pref===axisY) mapY.set(rel, t);
+        }
+        // Determine lattice bounds (# cells) to cover visible canvas
+        const Nx = Math.ceil(canvas.width / (2*cell)) + 2;
+        const Ny = Math.ceil(canvas.height / (2*cell)) + 2;
+        for(let gy=-Ny; gy<=Ny; gy++){
+          for(let gx=-Nx; gx<=Nx; gx++){
+            // Skip far off-screen earlier to save work (approx by projected positions)
+            const tx = mode==='square'? gx : (gx + 0.5*gy);
+            const tyUnits = mode==='square'? gy : (-sqrt3/2)*gy;
+            const x = cx + tx*cell; const y = cy - tyUnits*cell;
+            if(x < -r || x > canvas.width + r || y < -r || y > canvas.height + r) continue;
+            const intervalInfo = extrapolateInterval(coll, gx, gy, axisX, axisY);
+            if(!intervalInfo) continue;
+            // Draw neutral point; highlight axes
+            const onAxis = (gy===0 || gx===0);
+            ctx.beginPath(); ctx.arc(x,y,onAxis? r : r*0.72,0,Math.PI*2);
+            ctx.fillStyle = onAxis ? '#d4e6fa' : '#9db3cc';
+            ctx.fill(); ctx.strokeStyle = onAxis? '#1a2633' : '#182230'; ctx.lineWidth=1; ctx.stroke();
+            if(cell>55){
+              let text: string;
+              if(labelMode==='ratio' && intervalInfo.ratio){ text = `${intervalInfo.ratio.n}/${intervalInfo.ratio.d}`; }
+              else if(labelMode==='ratio'){ text = (Math.round(intervalInfo.posCents*100)/100)+'c'; }
+              else { text = (Math.round(intervalInfo.posCents*100)/100)+'c'; }
+              drawLabel(ctx,{ x, y: y-(onAxis? r+6 : r*0.72+5), text, color:onAxis? '#e2f1ff':'#c5d6e8', baseline:'middle'});
             }
+            // Attach playable real tone if coordinates map to actual chain tone
+            let tone: Tone | undefined;
+            if(gx===0 && gy===0 && unison){ tone = unison; }
+            else if(gy===0){ tone = mapX.get(gx); }
+            else if(gx===0){ tone = mapY.get(gy); }
+            if(tone){ nodes.push({ x, y, r: (onAxis? r : r*0.72)+2, tone }); }
           }
         }
-        const tx = mode==='square' ? gx : (gx + 0.5*gy);
-        const tyUnits = mode==='square' ? gy : (-sqrt3/2)*gy;
-        const x = cx + tx*cell; const y = cy - tyUnits*cell;
-        if(x < -r || x > canvas.width + r || y < -r || y > canvas.height + r) continue;
-        const isUnison = t.id==='0';
-        if(isUnison){ drawUnisonDot(ctx, { x, y, r }); }
-        else { ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle = t.id.startsWith('g1-')? '#7aa2ff' : (t.id.startsWith('g2-')? '#ffb37a' : '#9fb0c9'); ctx.fill(); ctx.strokeStyle='#17202e'; ctx.lineWidth=1.1; ctx.stroke(); }
-  if(cell > 55){ drawLabel(ctx, { x, y: y - (r+6), text: labelFor(t), color:'#d4e6ff', baseline:'middle' }); }
-        nodes.push({ x, y, r: r+2, tone: t });
+      } else {
+        // Original rendering of only provided generator tones
+        for(const t of tones){
+          if(t.id==='0'){
+            const x = cx; const y = cy; drawUnisonDot(ctx,{x,y,r}); if(cell>55){ drawLabel(ctx,{x, y: y-(r+6), text: labelFor(t), color:'#d4e6ff', baseline:'middle'}); } nodes.push({ x, y, r: r+2, tone: t }); continue;
+          }
+          const [prefix, stepStr] = t.id.split('-');
+          if(!/^g\d+$/.test(prefix)) continue;
+          if(pairMode && prefix!==axisX && prefix!==axisY) continue; // show only selected pair when >2
+          const stepVal = parseInt(stepStr||'0',10)||0;
+          const rootShift = roots[prefix] || 0;
+          const rel = stepVal - rootShift;
+          let gx=0, gy=0;
+          if(pairMode){
+            if(prefix===axisX){ gx = rel; gy = 0; }
+            else if(prefix===axisY){ gx = 0; gy = rel; }
+          } else {
+            if(prefix==='g1') gx = rel; else if(prefix==='g2') gy = rel; else gx = rel;
+          }
+          const tx = mode==='square'? gx : (gx + 0.5*gy);
+          const tyUnits = mode==='square'? gy : (-sqrt3/2)*gy;
+          const x = cx + tx*cell; const y = cy - tyUnits*cell;
+          if(x < -r || x > canvas.width + r || y < -r || y > canvas.height + r) continue;
+          ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2);
+          ctx.fillStyle = prefix==='g1'? '#7aa2ff' : (prefix==='g2'? '#ffb37a' : '#9fb0c9');
+          ctx.fill(); ctx.strokeStyle='#17202e'; ctx.lineWidth=1.1; ctx.stroke();
+          if(cell>55){ drawLabel(ctx,{ x, y: y-(r+6), text: labelFor(t), color:'#d4e6ff', baseline:'middle'}); }
+          nodes.push({ x, y, r: r+2, tone: t });
+        }
       }
     } else {
       // Single generator with offset replication.
@@ -207,16 +306,34 @@ export function mountLattice(canvas: HTMLCanvasElement){
           if(x < -r || x > canvas.width + r || y < -r || y > canvas.height + r) continue;
           // Only playable if base row (k2===0)
             const playable = (k2===0);
+          // Extrapolated interval for ghost (and base) nodes beyond provided set
+          // For single-generator replication the vertical axis isn't an independent generator;
+          // the actual interval is purely along g1 at step (tx). Use gy=0 so extrapolation succeeds.
+          const intervalInfo = extrapolateInterval(coll, tx, 0, 'g1', 'g2');
           if(playable){
             const isUnison = t.id==='0';
             if(isUnison){ drawUnisonDot(ctx, { x, y, r }); }
             else { ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle = '#7aa2ff'; ctx.fill(); ctx.strokeStyle='#17202e'; ctx.lineWidth=1.1; ctx.stroke(); }
-            if(cell>55){ drawLabel(ctx,{ x, y: y-(r+6), text: labelFor(t), color:'#d4e6ff', baseline:'middle'}); }
+            if(cell>55){
+              const baseLabel = labelFor(t);
+              let extra = '';
+              if(showExtrap && intervalInfo && intervalInfo.cents !== t.cents){
+                // show signed delta vs stored cents if differing (extrapolated context)
+                const diff = Math.round((intervalInfo.cents - t.cents)*100)/100;
+                if(Math.abs(diff) > 0.01) extra = ` (${diff>0? '+'+diff: diff}c)`;
+              }
+              drawLabel(ctx,{ x, y: y-(r+6), text: baseLabel+extra, color:'#d4e6ff', baseline:'middle'});
+            }
             nodes.push({ x, y, r: r+2, tone: t });
           } else {
             // Non-playable ghost node (smaller, hollow)
             ctx.beginPath(); ctx.arc(x,y,r*0.7,0,Math.PI*2);
             ctx.strokeStyle='rgba(200,220,255,0.25)'; ctx.lineWidth=1; ctx.stroke();
+            if(showExtrap && intervalInfo && cell>60){
+              // Provide extrapolated label (ratio or cents) for ghost nodes
+              const text = intervalInfo.ratio ? `${intervalInfo.ratio.n}/${intervalInfo.ratio.d}` : (Math.round(intervalInfo.posCents*100)/100)+'c';
+              drawLabel(ctx,{ x, y: y-(r*0.7+5), text, color:'#9fb5d4', baseline:'middle'});
+            }
           }
         }
       }
