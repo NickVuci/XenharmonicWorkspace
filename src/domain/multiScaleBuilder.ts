@@ -42,13 +42,14 @@ export function buildMultiScale(p: MultiBuildParams): MultiBuildResult {
   // Inject universal unison before normalization
   merged = injectUniversalUnison(merged, p.refHz, p.periodInterval);
   // Attach generator metadata for signed label computation
-  const roots: Record<string, number> = {}; const steps: Record<string, number> = {}; const intervals: Record<string, { cents:number; isRatio:boolean }> = {};
+  const roots: Record<string, number> = {}; const steps: Record<string, number> = {}; const intervals: Record<string, { cents:number; ratio?: any }> = {};
   for(const g of p.generators){
     roots[g.idPrefix] = g.rootIndex; steps[g.idPrefix] = g.steps;
     const cents = intervalToCents(g.interval);
-    intervals[g.idPrefix] = { cents, isRatio: g.interval.kind==='ratio' };
+    intervals[g.idPrefix] = { cents, ...(g.interval.kind==='ratio' ? { ratio: g.interval.ratio } : {}) };
   }
-  (merged as any).__genMeta = { roots, steps, intervals };
+  const periodRatio = p.periodInterval.kind==='ratio' ? p.periodInterval.ratio : undefined;
+  (merged as any).__genMeta = { roots, steps, intervals, periodRatio };
   // Normalize ratios using universal unison
   const rootTone = merged.tones.find(t=> t.id==='0') || merged.tones[0];
   normalizeRatios(merged, rootTone, p.periodInterval);

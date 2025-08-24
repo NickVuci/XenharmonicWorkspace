@@ -1,5 +1,5 @@
 import type { ToneCollection, Ratio } from '../core/tuning';
-import { ratioDiv, ratioMul, ratioPow, toRatio } from '../core/tuning';
+import { ratioDiv, ratioMul, ratioPow, toRatio, ratioCompare } from '../core/tuning';
 
 /** Mapping describing one generator's per-step interval in cents (and ratio when exact). */
 export interface GeneratorIntervalInfo { cents: number; ratio?: Ratio; }
@@ -14,7 +14,7 @@ export function getGeneratorIntervals(coll: ToneCollection): Record<string, Gene
   if(meta && meta.intervals){
     for(const k of Object.keys(meta.intervals)){
       const info = meta.intervals[k];
-      map[k] = { cents: info.cents };
+      map[k] = { cents: info.cents, ...(info.ratio? { ratio: info.ratio }: {}) };
     }
   }
   // Fallback inference if metadata incomplete
@@ -78,11 +78,22 @@ export function extrapolateInterval(
   const totalCents = gx * gX.cents + gy * (gY? gY.cents : 0);
   const posCents = wrap(totalCents, coll.periodCents);
   let ratio: Ratio | undefined;
-  if(gX.ratio && (gy === 0 || gY?.ratio)){
+  const meta: any = (coll as any).__genMeta;
+  const periodRatio: Ratio | undefined = meta?.periodRatio;
+  if(gX.ratio && (gy===0 || gY?.ratio)){
     try {
       const r1 = ratioPowSigned(gX.ratio, gx);
-      const r2 = gy === 0 ? toRatio(1n,1n) : ratioPowSigned(gY!.ratio!, gy);
-      ratio = ratioMul(r1, r2);
+      const r2 = gy===0? toRatio(1n,1n) : ratioPowSigned(gY!.ratio!, gy);
+      let combined = ratioMul(r1, r2);
+      // wrap under period ratio if available
+      if(periodRatio){
+        const one = toRatio(1n,1n);
+        // divide out period while >= period
+        while(ratioCompare(combined, periodRatio) >= 0){ combined = ratioDiv(combined, periodRatio); }
+        // ensure >= 1/1
+        while(ratioCompare(combined, one) < 0){ combined = ratioMul(combined, periodRatio); }
+      }
+      ratio = combined;
     } catch { ratio = undefined; }
   }
   return { cents: totalCents, posCents, ...(ratio? { ratio } : {}) };

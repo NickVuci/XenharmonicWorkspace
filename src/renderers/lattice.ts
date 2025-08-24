@@ -20,6 +20,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
   let offsetText = '0'; // integer step reference into generated set when single generator (0 = aligned)
   let offsetSteps = 0;  // parsed integer (can be negative)
   let showExtrap = true; // toggle for displaying extrapolated interval info
+  let extrapLabelMode: 'ratio' | 'cents' | 'coords' | 'ratio+coords' | 'fullratio' = 'ratio';
 
   const parent = canvas.parentElement || document.body;
   if(getComputedStyle(parent).position === 'static'){ parent.style.position='relative'; }
@@ -35,7 +36,8 @@ export function mountLattice(canvas: HTMLCanvasElement){
       <button data-act="offset-inc" title="Increase offset" style="width:20px;height:26px;background:#1a2538;color:#9fc3ff;border:1px solid #33485f;border-radius:4px;cursor:pointer;">▴</button>
     </div>
     <button data-act="labelmode" style="height:26px;padding:0 6px;background:#1d2b46;color:#d8ecff;border:1px solid #33485f;border-radius:4px;cursor:pointer;font-size:11px" title="Toggle label mode (ratio / cents)">R</button>
-    <button data-act="extrap" style="height:26px;padding:0 6px;background:#1d2b46;color:#cfe6ff;border:1px solid #33485f;border-radius:4px;cursor:pointer;font-size:11px" title="Toggle extrapolated interval labels">Ex</button>
+  <button data-act="extrap" style="height:26px;padding:0 6px;background:#1d2b46;color:#cfe6ff;border:1px solid #33485f;border-radius:4px;cursor:pointer;font-size:11px" title="Toggle extrapolated interval grid">Ex</button>
+  <button data-act="extrap-labelmode" style="height:26px;padding:0 6px;background:#1d2b46;color:#d8ecff;border:1px solid #33485f;border-radius:4px;cursor:pointer;font-size:11px" title="Cycle extrapolated label mode (ratio / cents / coords / ratio+coords / fullratio)">XR</button>
   `;
   parent.appendChild(ui);
 
@@ -93,6 +95,11 @@ export function mountLattice(canvas: HTMLCanvasElement){
   else if(act==='offset-dec'){ const inp = ui.querySelector<HTMLInputElement>('input[data-act="offset"]'); if(inp){ inp.value = String(parseInt(inp.value||'0',10)-1); offsetText=inp.value; parseOffset(); requestDraw(); } }
   else if(act==='labelmode'){ labelMode = labelMode==='ratio' ? 'cents' : 'ratio'; (b as HTMLButtonElement).textContent = labelMode==='ratio' ? 'R' : 'C'; requestDraw(); }
   else if(act==='extrap'){ showExtrap = !showExtrap; (b as HTMLButtonElement).style.opacity = showExtrap ? '1' : '0.45'; requestDraw(); }
+  else if(act==='extrap-labelmode'){
+    extrapLabelMode = extrapLabelMode==='ratio'? 'cents' : extrapLabelMode==='cents'? 'coords' : extrapLabelMode==='coords'? 'ratio+coords' : extrapLabelMode==='ratio+coords'? 'fullratio' : 'ratio';
+    (b as HTMLButtonElement).textContent = extrapLabelMode==='ratio'? 'XR' : extrapLabelMode==='cents'? 'XC' : extrapLabelMode==='coords'? 'XG' : extrapLabelMode==='ratio+coords'? 'XR+' : 'XF';
+    requestDraw();
+  }
   });
   ui.addEventListener('change', e=>{
     const inp = (e.target as HTMLElement).closest('input[data-act="offset"]') as HTMLInputElement | null;
@@ -227,24 +234,38 @@ export function mountLattice(canvas: HTMLCanvasElement){
             if(x < -r || x > canvas.width + r || y < -r || y > canvas.height + r) continue;
             const intervalInfo = extrapolateInterval(coll, gx, gy, axisX, axisY);
             if(!intervalInfo) continue;
-            // Draw neutral point; highlight axes
-            const onAxis = (gy===0 || gx===0);
-            ctx.beginPath(); ctx.arc(x,y,onAxis? r : r*0.72,0,Math.PI*2);
-            ctx.fillStyle = onAxis ? '#d4e6fa' : '#9db3cc';
-            ctx.fill(); ctx.strokeStyle = onAxis? '#1a2633' : '#182230'; ctx.lineWidth=1; ctx.stroke();
-            if(cell>55){
-              let text: string;
-              if(labelMode==='ratio' && intervalInfo.ratio){ text = `${intervalInfo.ratio.n}/${intervalInfo.ratio.d}`; }
-              else if(labelMode==='ratio'){ text = (Math.round(intervalInfo.posCents*100)/100)+'c'; }
-              else { text = (Math.round(intervalInfo.posCents*100)/100)+'c'; }
-              drawLabel(ctx,{ x, y: y-(onAxis? r+6 : r*0.72+5), text, color:onAxis? '#e2f1ff':'#c5d6e8', baseline:'middle'});
-            }
-            // Attach playable real tone if coordinates map to actual chain tone
+            // Determine if this lattice point corresponds to an actual provided tone
             let tone: Tone | undefined;
             if(gx===0 && gy===0 && unison){ tone = unison; }
             else if(gy===0){ tone = mapX.get(gx); }
             else if(gx===0){ tone = mapY.get(gy); }
-            if(tone){ nodes.push({ x, y, r: (onAxis? r : r*0.72)+2, tone }); }
+            const isActual = !!tone;
+            const drawR = isActual ? r : r*0.55;
+            ctx.beginPath(); ctx.arc(x,y,drawR,0,Math.PI*2);
+            ctx.fillStyle = isActual ? '#d8e9fa' : '#8ba0b4';
+            ctx.fill(); ctx.strokeStyle = isActual? '#1a2533' : '#1a2330'; ctx.lineWidth=1; ctx.stroke();
+            if(cell>55){
+              let text: string;
+              switch(extrapLabelMode){
+                case 'ratio':
+                  text = intervalInfo.ratio? `${intervalInfo.ratio.n}/${intervalInfo.ratio.d}` : (Math.round(intervalInfo.posCents*100)/100)+'c';
+                  break;
+                case 'cents':
+                  text = (Math.round(intervalInfo.posCents*100)/100)+'c';
+                  break;
+                case 'coords':
+                  text = `${gx},${gy}`;
+                  break;
+                case 'ratio+coords':
+                  { const base = intervalInfo.ratio? `${intervalInfo.ratio.n}/${intervalInfo.ratio.d}` : (Math.round(intervalInfo.posCents*100)/100)+'c'; text = base + ` @${gx},${gy}`; }
+                  break;
+                case 'fullratio':
+                  text = intervalInfo.ratio? `${intervalInfo.ratio.n}/${intervalInfo.ratio.d}` : (Math.round(intervalInfo.posCents*100)/100)+'c';
+                  break;
+              }
+              drawLabel(ctx,{ x, y: y-(drawR+6), text, color: isActual? '#ecf6ff':'#c7d8e9', baseline:'middle'});
+            }
+            if(isActual && tone){ nodes.push({ x, y, r: drawR+2, tone }); }
           }
         }
       } else {
