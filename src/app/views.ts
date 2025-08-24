@@ -1,5 +1,6 @@
 import { mountLine } from '../renderers/line';
 import { mountCircle } from '../renderers/circle';
+import { mountLattice } from '../renderers/lattice';
 import type { ToneCollection } from '../core/tuning';
 
 export interface ViewsController {
@@ -10,19 +11,23 @@ export interface ViewsController {
 interface CreateViewsOpts {
   chkLine: HTMLInputElement;
   chkCircle: HTMLInputElement;
+  chkLattice: HTMLInputElement;
   stageLineWrap: HTMLElement;
   stageCircWrap: HTMLElement;
+  stageLatticeWrap: HTMLElement;
   canvasLine: HTMLCanvasElement;
   canvasCirc: HTMLCanvasElement;
+  canvasLattice: HTMLCanvasElement;
   getCurrentScale: () => ToneCollection | null;
   getCurrentParams: () => any; // params shape opaque to this module
   emit: (type: string, payload: any) => void;
 }
 
 export function createViews(opts: CreateViewsOpts): ViewsController {
-  const { chkLine, chkCircle, stageLineWrap, stageCircWrap, canvasLine, canvasCirc, getCurrentScale, getCurrentParams, emit } = opts;
+  const { chkLine, chkCircle, chkLattice, stageLineWrap, stageCircWrap, stageLatticeWrap, canvasLine, canvasCirc, canvasLattice, getCurrentScale, getCurrentParams, emit } = opts;
   let unmountLine: (()=>void) | null = null;
   let unmountCircle: (()=>void) | null = null;
+  let unmountLattice: (()=>void) | null = null;
 
   function applyVisibility(){
     // Line
@@ -41,20 +46,29 @@ export function createViews(opts: CreateViewsOpts): ViewsController {
       stageCircWrap.style.display = 'none';
       if(unmountCircle){ unmountCircle(); unmountCircle = null; }
     }
+    // Lattice
+    if(chkLattice.checked){
+      stageLatticeWrap.style.display = '';
+      if(!unmountLattice) unmountLattice = mountLattice(canvasLattice);
+    } else {
+      stageLatticeWrap.style.display = 'none';
+      if(unmountLattice){ unmountLattice(); unmountLattice = null; }
+    }
     const coll = getCurrentScale();
     if(coll){
       emit('scale/update', { coll, params: getCurrentParams() });
     }
   }
 
-  [chkLine, chkCircle].forEach(el => el.addEventListener('change', applyVisibility));
+  [chkLine, chkCircle, chkLattice].forEach(el => el.addEventListener('change', applyVisibility));
 
   return {
     applyVisibility,
     destroy(){
-      [chkLine, chkCircle].forEach(el => el.removeEventListener('change', applyVisibility));
+  [chkLine, chkCircle, chkLattice].forEach(el => el.removeEventListener('change', applyVisibility));
       if(unmountLine) { unmountLine(); unmountLine = null; }
       if(unmountCircle) { unmountCircle(); unmountCircle = null; }
+  if(unmountLattice) { unmountLattice(); unmountLattice = null; }
     }
   };
 }

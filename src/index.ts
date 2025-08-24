@@ -15,10 +15,13 @@ import { createViews, type ViewsController } from './app/views';
 // ---- DOM refs ----
 const chkLine   = document.querySelector<HTMLInputElement>('#view-line')!;
 const chkCircle = document.querySelector<HTMLInputElement>('#view-circle')!;
+const chkLattice = document.querySelector<HTMLInputElement>('#view-lattice')!;
 const stageLineWrap = document.querySelector<HTMLDivElement>('#stage-line-wrap')!;
 const stageCircWrap = document.querySelector<HTMLDivElement>('#stage-circle-wrap')!;
+const stageLatticeWrap = document.querySelector<HTMLDivElement>('#stage-lattice-wrap')!;
 const canvasLine = document.querySelector<HTMLCanvasElement>('#stage-line')!;
 const canvasCirc = document.querySelector<HTMLCanvasElement>('#stage-circle')!;
+const canvasLattice = document.querySelector<HTMLCanvasElement>('#stage-lattice')!;
 
 const periodInput = document.querySelector<HTMLInputElement>("#periodInput")!;
 const generatorInput = document.querySelector<HTMLInputElement>("#generatorInput")!;
@@ -339,10 +342,13 @@ addSecondGenBtn.addEventListener('click', ()=>{
   views = createViews({
     chkLine,
     chkCircle,
+    chkLattice,
     stageLineWrap,
     stageCircWrap,
+    stageLatticeWrap,
     canvasLine,
     canvasCirc,
+    canvasLattice,
     getCurrentScale: ()=> coll,
     getCurrentParams: ()=> getParams(),
     emit: (type,payload)=> emit(type as any, payload)
