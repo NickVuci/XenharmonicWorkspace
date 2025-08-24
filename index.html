@@ -34,6 +34,23 @@
       </div>
       <div class="controls-main">
   <div class="compact-pg">
+    <div class="gen-group equal-group" id="equalDivisions-wrap">
+  <label for="equalType">Equal Division</label>
+    <select id="equalType" title="Equal division method">
+      <option value="log" selected>Logarithmic</option>
+      <option value="otonal">Otonal (Arithmetic)</option>
+      <option value="utonal">Utonal (Reciprocal)</option>
+    </select>
+    <input id="equalDivisions" type="number" value="12" min="1" step="1" title="Number of equal divisions" />
+    <div class="overlay-row" style="display:flex; gap:10px; align-items:center; margin-top:4px;">
+      <label class="overlay-label" style="display:flex; gap:4px; align-items:center; font-size:11px; color:var(--muted);">
+        <input id="equalPoints" type="checkbox" /> Points
+      </label>
+      <label class="overlay-label" style="display:flex; gap:4px; align-items:center; font-size:11px; color:var(--muted);">
+        <input id="equalLines" type="checkbox" /> Lines
+      </label>
+    </div>
+        </div>
         <div class="gen-group" id="generator1-wrap">
     <label for="generatorInput">Generator</label>
     <input id="generatorInput" type="text" value="3/2" title="Enter ratio (e.g. 5/4) or cents (e.g. 702c)" />

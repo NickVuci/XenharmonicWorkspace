@@ -38,22 +38,24 @@ export function buildEqualDivisions(opts: EqualDivisionOptions): ToneCollection 
     // Classic equal temperament: constant cents step
     const step = periodCents / N;
     for (let k = 0; k < N; k++) {
-      const posCents = k * step; // already < periodCents
+      if(k===0) continue; // skip unison; we'll inject universal '0'
+      const posCents = k * step; // < periodCents
       const centsAbs = posCents; // relative to root
       const freqHz = centsToHz(posCents - refNoteCents, refHz);
-      tones.push({ id: `${idPrefix}-log-${k}`, index: k, posCents, cents: centsAbs, freqHz, label: labelGenerator?.(k, N) });
+      tones.push({ id: `${idPrefix}-${k}`, index: k, posCents, cents: centsAbs, freqHz, label: labelGenerator?.(k, N) });
     }
   } else if (kind === 'otonal') {
     // Arithmetic in frequency space: linear interpolation between root & period
     const delta = (periodFreq - freqRoot) / N; // size of one arithmetic slice
     for (let k = 0; k < N; k++) {
+      if(k===0) continue;
       const f = freqRoot + k * delta;
       const ratio = f / freqRoot; // >0
       let posCents = 1200 * (Math.log(ratio) / Math.log(2));
       // Guard against possible floating rounding just reaching period
       if (posCents >= periodCents) posCents -= periodCents;
       const centsAbs = posCents; // relative root spiral not extended beyond 1 period here
-      tones.push({ id: `${idPrefix}-otonal-${k}`, index: k, posCents, cents: centsAbs, freqHz: f, label: labelGenerator?.(k, N) });
+      tones.push({ id: `${idPrefix}-${k}`, index: k, posCents, cents: centsAbs, freqHz: f, label: labelGenerator?.(k, N) });
     }
   } else { // 'utonal'
     // Arithmetic in reciprocal frequency: linear in 1/f between 1/root and 1/period
@@ -61,19 +63,25 @@ export function buildEqualDivisions(opts: EqualDivisionOptions): ToneCollection 
     const invPeriod = 1 / periodFreq; // smaller than invRoot
     const deltaInv = (invPeriod - invRoot) / N;
     for (let k = 0; k < N; k++) {
+      if(k===0) continue;
       const inv = invRoot + k * deltaInv; // 1/f
       const f = 1 / inv;
       const ratio = f / freqRoot;
       let posCents = 1200 * (Math.log(ratio) / Math.log(2));
       if (posCents >= periodCents) posCents -= periodCents;
       const centsAbs = posCents;
-      tones.push({ id: `${idPrefix}-utonal-${k}`, index: k, posCents, cents: centsAbs, freqHz: f, label: labelGenerator?.(k, N) });
+      tones.push({ id: `${idPrefix}-${k}`, index: k, posCents, cents: centsAbs, freqHz: f, label: labelGenerator?.(k, N) });
     }
   }
 
-  // Already monotonic in construction; just ensure sorted by posCents for safety.
+  // Inject universal unison tone id '0'
+  tones.push({ id: '0', index: 0, posCents: 0, cents: 0, freqHz: freqRoot, ratio: { n:1n, d:1n } });
+
+  // Ensure sorted by posCents
   tones.sort((a,b)=> a.posCents - b.posCents);
-  return { periodCents, tones };
+  const coll: ToneCollection = { periodCents, tones };
+  (coll as any).__edMode = { kind, divisions: N };
+  return coll;
 }
 
 // Convenience wrappers

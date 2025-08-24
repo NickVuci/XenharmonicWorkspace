@@ -38,7 +38,7 @@ export function mountLine(canvas: HTMLCanvasElement){
     interface DotEntry { tone: Tone; x:number; paletteIdx:number; isPrimary:boolean; }
     const dots: DotEntry[] = [];
 
-    for(const tone of coll.tones){
+  for(const tone of coll.tones){
       if(unisonTone && tone.id===unisonTone.id) continue;
       const x = paddingX + (tone.posCents / coll.periodCents) * innerW;
       const genNumMatch = tone.id.split('-')[0].match(/^g(\d+)$/); const genNum = genNumMatch? parseInt(genNumMatch[1],10):1;
@@ -90,12 +90,33 @@ export function mountLine(canvas: HTMLCanvasElement){
       labels.push({ x: periodX, y: y-10, text: 'P', color: '#ffffff' });
     }
 
+    // Optional ED guide lines
+    if((window as any).__edLines){
+      let edTones = coll.tones.filter(t=> t.id.startsWith('ed-'));
+      if(edTones.length === 0){
+        const cfg = (coll as any).__edConfig; if(cfg){
+          const N = Math.max(1, cfg.divisions|0); const step = coll.periodCents / N; const rootFreq = coll.tones.find(t=> t.id==='0')?.freqHz || 1; edTones = [] as any; for(let k=1;k<N;k++){ const pc = k*step; edTones.push({ id:`ed-${k}`, index:k, posCents:pc, cents:pc, freqHz: rootFreq * Math.pow(2, pc/1200) }); }
+        }
+      }
+      ctx.save(); ctx.strokeStyle='rgba(255,255,255,0.12)'; ctx.lineWidth=1;
+      for(const t of edTones){
+        const x = paddingX + (t.posCents / coll.periodCents) * innerW;
+        ctx.beginPath(); ctx.moveTo(x, y-40); ctx.lineTo(x, y+40); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // Draw dots (non-unison)
     for(const d of dots){
-      const palette = GEN_COLORS[d.paletteIdx];
-      // background emphasis ring
-      if(d.isPrimary){ ctx.beginPath(); ctx.arc(d.x,y,r*2.2,0,Math.PI*2); ctx.fillStyle='rgba(122,162,255,0.08)'; ctx.fill(); } else { ctx.beginPath(); ctx.arc(d.x,y,r*2.2,0,Math.PI*2); ctx.fillStyle='rgba(255,170,122,0.08)'; ctx.fill(); }
-      drawToneDot(ctx, { x:d.x, y, r, palette });
+      const isED = d.tone.id.startsWith('ed-');
+      if(isED){
+        // Simple black dot (no halo ring)
+        ctx.beginPath(); ctx.arc(d.x,y,r,0,Math.PI*2); ctx.fillStyle='#000000'; ctx.strokeStyle='#222'; ctx.lineWidth=1.2; ctx.fill(); ctx.stroke();
+      } else {
+        const palette = GEN_COLORS[d.paletteIdx];
+        if(d.isPrimary){ ctx.beginPath(); ctx.arc(d.x,y,r*2.2,0,Math.PI*2); ctx.fillStyle='rgba(122,162,255,0.08)'; ctx.fill(); } else { ctx.beginPath(); ctx.arc(d.x,y,r*2.2,0,Math.PI*2); ctx.fillStyle='rgba(255,170,122,0.08)'; ctx.fill(); }
+        drawToneDot(ctx, { x:d.x, y, r, palette });
+      }
       dotGeom.push({ x:d.x, y, r:r+2, tone: d.tone });
     }
 

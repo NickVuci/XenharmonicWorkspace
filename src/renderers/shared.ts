@@ -13,7 +13,7 @@ export const GEN_COLORS = [
 ];
 
 export function isMultiGen(coll: ToneCollection){
-  const prefixes = new Set(coll.tones.map(t=> t.id.split('-')[0]));
+  const prefixes = new Set(coll.tones.map(t=> t.id.split('-')[0]).filter(p=> p!=='ed'));
   return prefixes.size > 1;
 }
 
@@ -26,6 +26,12 @@ export function getRootsMeta(coll: ToneCollection): Record<string, number>{
 // Compute the user-visible label for a tone (signed steps relative to generator root)
 export function computeLabel(tone: Tone, roots: Record<string, number>, multiGen: boolean){
   if(tone.id === '0') return '0';
+  // Equal division tones (ed-k): label is just k
+  if(tone.id.startsWith('ed-')){
+    const parts = tone.id.split('-');
+    if(parts.length===2){ const n = parseInt(parts[1],10); if(!isNaN(n)) return String(n); }
+    return tone.id.replace('ed-','');
+  }
   let genLabel = 'g1'; let stepRaw = tone.index;
   const parts = tone.id.split('-');
   if(parts.length===2){ genLabel = parts[0]; const s=parseInt(parts[1],10); if(!isNaN(s)) stepRaw = s; }

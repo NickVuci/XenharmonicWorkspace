@@ -43,8 +43,44 @@ export function mountCircle(canvas: HTMLCanvasElement){
 
     if(unisonTone){ const periodFreq = unisonTone.freqHz * Math.pow(2, coll.periodCents/1200); const periodTone: Tone = { id: 'period', index: unisonTone.index + 1, posCents: coll.periodCents, cents: coll.periodCents, freqHz: periodFreq, label: 'P' }; periodDot = { x: periodX, y: periodY, r: r+3, tone: periodTone }; labels.push({ x: periodX, y: periodY, text: 'P', color: '#ffffff' }); }
 
+    // Optional equal-division radial lines (non-interactive)
+    const wantEDLines = (window as any).__edLines;
+    if(wantEDLines){
+      // If points overlay active we have ed-* tones; else synth positions from config
+      let edTones = coll.tones.filter(t=> t.id.startsWith('ed-'));
+      if(edTones.length === 0){
+        const cfg = (coll as any).__edConfig; if(cfg){
+          const N = Math.max(1, cfg.divisions|0); const kind = cfg.kind; const periodCents = coll.periodCents; const refHz = cfg.refHz || 1; const periodFreq = refHz * Math.pow(2, periodCents/1200);
+          edTones = [] as any;
+          const pushTone = (k:number, pc:number)=>{ const freq = refHz * Math.pow(2, pc/1200); edTones.push({ id:`ed-${k}`, index:k, posCents: pc, cents: pc, freqHz: freq }); };
+          if(kind === 'log'){
+            const step = periodCents / N; for(let k=1;k<N;k++){ pushTone(k, k*step); }
+          } else if(kind === 'otonal'){
+            for(let k=1;k<N;k++){ const f = refHz + (periodFreq - refHz) * (k/N); const ratio = f / refHz; const cents = 1200 * Math.log2(ratio); pushTone(k, ((cents % periodCents)+periodCents)%periodCents); }
+          } else { // utonal
+            const invRoot = 1/refHz; const invPeriod = 1/periodFreq; for(let k=1;k<N;k++){ const inv = invRoot + (invPeriod - invRoot) * (k/N); const f = 1/inv; const ratio = f/refHz; const cents = 1200 * Math.log2(ratio); pushTone(k, ((cents % periodCents)+periodCents)%periodCents); }
+          }
+        }
+      }
+      ctx.save();
+      ctx.strokeStyle='rgba(255,255,255,0.12)'; ctx.lineWidth=1;
+      for(const t of edTones){
+        const p = t.posCents / coll.periodCents; const { x, y } = spiralCoord(p);
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x,y); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // Draw dots first (excluding unison)
-    for(const d of dots){ const palette = GEN_COLORS[d.paletteIdx]; drawToneDot(ctx, { x:d.x, y:d.y, r, palette }); dotGeom.push({ x:d.x, y:d.y, r:r+2, tone: d.tone }); }
+    for(const d of dots){
+      const isED = d.tone.id.startsWith('ed-');
+      if(isED){
+        ctx.beginPath(); ctx.arc(d.x,d.y,r,0,Math.PI*2); ctx.fillStyle='#000000'; ctx.strokeStyle='#222'; ctx.lineWidth=1.2; ctx.fill(); ctx.stroke();
+      } else {
+        const palette = GEN_COLORS[d.paletteIdx]; drawToneDot(ctx, { x:d.x, y:d.y, r, palette });
+      }
+      dotGeom.push({ x:d.x, y:d.y, r:r+2, tone: d.tone });
+    }
     if(unisonTone && unisonData){ drawUnisonDot(ctx, { x: unisonData.x, y: unisonData.y, r }); dotGeom.push({ x: unisonData.x, y: unisonData.y, r:r+2, tone: unisonTone }); }
     if(periodDot){ drawPeriodDot(ctx, { x: periodDot.x, y: periodDot.y, r }); dotGeom.push(periodDot); }
 

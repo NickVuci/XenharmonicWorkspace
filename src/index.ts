@@ -1,6 +1,7 @@
 import { toRatio, type Interval, type ToneCollection } from './core/tuning';
 import { parseInterval, intervalToDisplay, intervalToCents } from './domain/intervals';
 import { buildMultiScale } from './domain/multiScaleBuilder';
+import { buildEqualDivisions, type EqualDivisionKind } from './core/equalDivisions';
 import { createKeyboard, type KeyboardController } from './app/keyboard';
 import { createPeriodShift, type PeriodShiftController } from './app/periodShift';
 import { initGeneratorSliders } from './app/sliders';
@@ -22,6 +23,11 @@ const canvasCirc = document.querySelector<HTMLCanvasElement>('#stage-circle')!;
 const periodInput = document.querySelector<HTMLInputElement>("#periodInput")!;
 const generatorInput = document.querySelector<HTMLInputElement>("#generatorInput")!;
 const generatorSlider = document.querySelector<HTMLInputElement>("#generatorSlider")!;
+// Equal divisions UI
+const equalTypeSel = document.querySelector<HTMLSelectElement>("#equalType")!;
+const equalDivisionsInput = document.querySelector<HTMLInputElement>("#equalDivisions")!;
+const equalPointsChk = document.querySelector<HTMLInputElement>("#equalPoints")!;
+const equalLinesChk = document.querySelector<HTMLInputElement>("#equalLines")!;
 const addSecondGenBtn = document.querySelector<HTMLButtonElement>("#addSecondGenBtn")!; // repurposed: adds new generator each click
 const generator2Wrap = document.querySelector<HTMLDivElement>("#gen2-wrap")!; // legacy second (id kept for backward compatibility)
 const generator2Input = document.querySelector<HTMLInputElement>("#generator2Input")!;
@@ -42,7 +48,7 @@ const paSel = document.querySelector<HTMLElement>('#pa-selection');
 const paTable = document.querySelector<HTMLTableElement>('#pa-table');
 const elPeriodShift = document.querySelector<HTMLElement>('#periodShiftIndicator')!;
 // Extend params to generic list later; keep backward shape for now
-let lastParams: { periodInterval: Interval; generatorInterval: Interval; generator2Interval?: Interval } | null = null;
+let lastParams: { periodInterval: Interval; generatorInterval: Interval; generator2Interval?: Interval; equalMode?: { kind: EqualDivisionKind; divisions: number } } | null = null;
 // Track dynamic generators (beyond legacy #2) for future multi-gen expansion
 interface DynamicGen {
   index: number; // starting at 3 for display
@@ -92,7 +98,9 @@ function getParams(){
   includeUnison: true,
     refHz: Number(refHz.value||392),
     collapse: collapseToggle.checked,
-    collapseTolerance: Math.max(0, Number(collapseTolerance.value)||0),
+  collapseTolerance: Math.max(0, Number(collapseTolerance.value)||0),
+  equalDivisions: Math.max(1, Number(equalDivisionsInput.value)||1),
+  equalKind: equalTypeSel.value as EqualDivisionKind,
   };
   // normalize inputs to canonical display
   periodInput.value = intervalToDisplay(periodI);
@@ -165,6 +173,13 @@ function updateActiveRowHighlights(_coll: ToneCollection | null){ if(!paTable) r
 // view checkbox events handled inside createViews
 // Defer rebuild for period/generator until Enter or blur; live for steps/refHz
 [steps, refHz, generatorRoot, generator2Root].forEach(el => el.addEventListener('input', rebuild));
+// Equal divisions listeners (placeholder: currently just triggers rebuild when changed)
+equalTypeSel.addEventListener('change', ()=>{ /* future: switch to equal division mode */ rebuild(); });
+equalDivisionsInput.addEventListener('input', ()=>{ /* future: update equal division count */ rebuild(); });
+equalPointsChk.addEventListener('change', ()=> rebuild());
+equalLinesChk.addEventListener('change', ()=> { (window as any).__edLines = equalLinesChk.checked; rebuild(); });
+// Activate equal mode when interacting with ED controls
+// (Overlay model) No exclusive equal division mode; controls only configure optional overlay.
 // steps2 (secondary steps) listener only when visible
 steps2.addEventListener('input', ()=>{ if(generator2Wrap.style.display !== 'none') rebuild(); });
 // Dynamic steps listeners
@@ -202,18 +217,27 @@ collapseTolerance.addEventListener('input', rebuild);
 function rebuild(){
   const P = getParams();
   let newColl: ToneCollection; let lp: any;
-  const gens = [
-    { interval: P.generatorInterval, steps: P.steps, rootIndex: Number(generatorRoot.value)||0, includeUnison: true, idPrefix:'g1' },
-  ];
+
+  // Mode selection: if equal division count >0 AND user likely intends ED mode when Generator steps == 0?
+  // Simple rule: if equalDivisions input is focused or value explicitly set and steps==0 -> use ED
+  // For now, add a heuristic toggle: if user sets steps to 0 and equalDivisions >=2 OR if alt key set? Keep simple.
+  // Always build generator-based collection first
+  const gens = [ { interval: P.generatorInterval, steps: P.steps, rootIndex: Number(generatorRoot.value)||0, includeUnison: true, idPrefix:'g1' } ];
   if(P.generator2Interval){ gens.push({ interval: P.generator2Interval, steps: P.steps2 ?? P.steps, rootIndex: Number(generator2Root.value)||0, includeUnison: true, idPrefix:'g2' }); }
-  P.dynamicIntervals.forEach((iv: Interval, i: number)=>{
-    const dg = dynamicGenerators[i];
-    const rootIdx = dg ? (Number(dg.root.value)||0) : 0;
-  gens.push({ interval: iv, steps: P.dynamicSteps[i] ?? P.steps, rootIndex: rootIdx, includeUnison: true, idPrefix: 'g'+(i+3) });
-  });
-  const mergeTol = P.collapse ? P.collapseTolerance : 0.0000001; // near zero => keep distinct unless exactly overlapping
+  P.dynamicIntervals.forEach((iv: Interval, i: number)=>{ const dg = dynamicGenerators[i]; const rootIdx = dg ? (Number(dg.root.value)||0) : 0; gens.push({ interval: iv, steps: P.dynamicSteps[i] ?? P.steps, rootIndex: rootIdx, includeUnison: true, idPrefix: 'g'+(i+3) }); });
+  const mergeTol = P.collapse ? P.collapseTolerance : 0.0000001;
   const r = buildMultiScale({ periodInterval: P.periodInterval, generators: gens, refHz: P.refHz, mergeToleranceCents: mergeTol, preserveCrossPrefixDuplicates: !P.collapse });
   newColl = r.coll; lp = r.lastParams;
+  // Attach equal division config for potential overlay/lines rendering
+  (newColl as any).__edConfig = { kind: P.equalKind, divisions: P.equalDivisions, refHz: P.refHz, periodCents: P.periodCents };
+  // Optional ED overlay
+  if(equalPointsChk.checked){
+    const ed = buildEqualDivisions({ period: P.periodInterval, divisions: P.equalDivisions, kind: P.equalKind, refHz: P.refHz, refNoteCents: 0, idPrefix: 'ed' });
+    const existingKeys = new Set(newColl.tones.map(t=> Math.round(t.posCents*1000)));
+    for(const t of ed.tones){ if(t.id==='0') continue; const key = Math.round(t.posCents*1000); if(!existingKeys.has(key)){ newColl.tones.push(t); } }
+    newColl.tones.sort((a,b)=> a.posCents - b.posCents || a.id.localeCompare(b.id));
+  (newColl as any).__edOverlay = { kind: P.equalKind, divisions: P.equalDivisions };
+  }
   coll = newColl;
   lastParams = lp;
   emit('scale/update', { coll, params: P });
