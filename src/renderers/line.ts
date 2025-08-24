@@ -96,7 +96,8 @@ export function mountLine(canvas: HTMLCanvasElement){
       if(edTones.length === 0){
         const cfg = (coll as any).__edConfig; if(cfg){
           const N = Math.max(1, cfg.divisions|0); const kind = cfg.kind; const periodCents = coll.periodCents; const rootFreq = coll.tones.find(t=> t.id==='0')?.freqHz || 1; const periodFreq = rootFreq * Math.pow(2, periodCents/1200);
-          const pushTone = (k:number, pc:number)=>{ const freq = rootFreq * Math.pow(2, pc/1200); edTones.push({ id:`ed-${k}`, index:k, posCents:pc, cents:pc, freqHz: freq }); };
+          const pStrRaw = Math.round(periodCents*10)/10; const pStr = Math.abs(pStrRaw - Math.round(pStrRaw))<1e-6? `${Math.round(pStrRaw)}c` : `${pStrRaw}c`;
+          const pushTone = (k:number, pc:number)=>{ const freq = rootFreq * Math.pow(2, pc/1200); const code = kind==='log'?'ed':(kind==='otonal'?'od':'ud'); const label=`${k}\\${N}${code}${pStr}`; edTones.push({ id:`ed-${k}`, index:k, posCents:pc, cents:pc, freqHz: freq, label, __edInfo: { kind, divisions: N, periodCents } } as any); };
           if(kind==='log'){
             const step = periodCents / N; for(let k=1;k<N;k++){ pushTone(k, k*step); }
           } else if(kind==='otonal'){

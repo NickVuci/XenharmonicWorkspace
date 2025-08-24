@@ -13,7 +13,9 @@ export const GEN_COLORS = [
 ];
 
 export function isMultiGen(coll: ToneCollection){
-  const prefixes = new Set(coll.tones.map(t=> t.id.split('-')[0]).filter(p=> p!=='ed'));
+  // Treat any equal-division collection prefixes as non-generator: ed, edo, efo, efu
+  const ED_PREFIXES = new Set(['ed','edo','efo','efu']);
+  const prefixes = new Set(coll.tones.map(t=> t.id.split('-')[0]).filter(p=> !ED_PREFIXES.has(p)));
   return prefixes.size > 1;
 }
 
@@ -26,11 +28,24 @@ export function getRootsMeta(coll: ToneCollection): Record<string, number>{
 // Compute the user-visible label for a tone (signed steps relative to generator root)
 export function computeLabel(tone: Tone, roots: Record<string, number>, multiGen: boolean){
   if(tone.id === '0') return '0';
-  // Equal division tones (ed-k): label is just k
-  if(tone.id.startsWith('ed-')){
+  // Equal division tones (single or synthetic).
+  // We attach __edInfo = { kind: 'log'|'otonal'|'utonal', divisions: N }
+  const edInfo: any = (tone as any).__edInfo;
+  if(edInfo){
+    const code = edInfo.kind === 'log' ? 'ed' : (edInfo.kind === 'otonal' ? 'od' : 'ud');
+    const N = edInfo.divisions;
+    const step = tone.index;
+    const pc = typeof edInfo.periodCents === 'number' ? edInfo.periodCents : undefined;
+    const rounded = pc!==undefined? Math.round(pc*10)/10 : undefined;
+    const asInt = rounded!==undefined? Math.round(rounded): undefined;
+    const pStr = rounded===undefined? 'p' : (Math.abs(rounded - (asInt as number)) < 1e-6 ? `${asInt}c` : `${rounded}c`);
+    return `${step}\\${N}${code}${pStr}`;
+  }
+  // Fallback legacy ed-* prefix (before metadata injection)
+  if(/^ed(o|u)?-/.test(tone.id) || tone.id.startsWith('edo-') || tone.id.startsWith('efo-') || tone.id.startsWith('efu-')){
     const parts = tone.id.split('-');
-    if(parts.length===2){ const n = parseInt(parts[1],10); if(!isNaN(n)) return String(n); }
-    return tone.id.replace('ed-','');
+    const stepStr = parts[parts.length-1];
+    return `${stepStr}\\?edp`; // legacy fallback; unknown N
   }
   let genLabel = 'g1'; let stepRaw = tone.index;
   const parts = tone.id.split('-');

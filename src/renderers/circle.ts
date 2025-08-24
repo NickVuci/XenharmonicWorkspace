@@ -27,10 +27,32 @@ export function mountCircle(canvas: HTMLCanvasElement){
       dots.push({ tone, x, y, a, rad, paletteIdx });
       const label = computeLabel(tone, roots, multiGen);
       const gi = groupIndex.get(tone.id);
-      const labelRadBase = rad - 16; let labelRad = labelRadBase; if(gi && gi.size>1){ const delta = gi.idx - gi.base; labelRad = labelRadBase - delta * LABEL_STACK_SPACING; if(labelRad<10) labelRad=10; }
+      const isED = tone.id.startsWith('ed-');
+      const OUT_OFFSET = 16; // outward label offset for ED tones
+      const labelRadBase = isED ? (rad + OUT_OFFSET) : (rad - 16);
+      let labelRad = labelRadBase;
+      if(gi && gi.size>1){
+        const delta = gi.idx - gi.base;
+        // stack inward for non-ED, outward still for ED
+        labelRad = isED ? (labelRadBase + delta * LABEL_STACK_SPACING) : (labelRadBase - delta * LABEL_STACK_SPACING);
+        if(labelRad < 10) labelRad = 10;
+      }
       const lx=cx+Math.cos(a)*labelRad, ly=cy+Math.sin(a)*labelRad;
       labels.push({ x: lx, y: ly, text: label, color: GEN_COLORS[paletteIdx].label });
-      const mergedIds: string[] | undefined = (tone as any).mergedIds; if(mergedIds && mergedIds.length){ for(const mid of mergedIds){ const gi2 = groupIndex.get(mid); if(!gi2) continue; const label2 = computeLabel({ id: mid, index:0, posCents: tone.posCents, cents: tone.cents, freqHz: tone.freqHz } as Tone, roots, multiGen); const genNumMatch2 = mid.split('-')[0].match(/^g(\d+)$/); const genNum2 = genNumMatch2? parseInt(genNumMatch2[1],10):1; const paletteIdx2 = (genNum2-1)%GEN_COLORS.length; let labelRad2 = labelRadBase; if(gi2 && gi2.size>1){ const delta2=gi2.idx - gi2.base; labelRad2 = labelRadBase - delta2*LABEL_STACK_SPACING; if(labelRad2<10) labelRad2=10; } const lx2=cx+Math.cos(a)*labelRad2, ly2=cy+Math.sin(a)*labelRad2; const isUniversal2 = mid==='0'; labels.push({ x: lx2, y: ly2, text: label2, color: isUniversal2? '#ffffff' : GEN_COLORS[paletteIdx2].label }); } }
+      const mergedIds: string[] | undefined = (tone as any).mergedIds;
+      if(mergedIds && mergedIds.length){
+        for(const mid of mergedIds){
+          const gi2 = groupIndex.get(mid); if(!gi2) continue;
+            const label2 = computeLabel({ id: mid, index:0, posCents: tone.posCents, cents: tone.cents, freqHz: tone.freqHz } as Tone, roots, multiGen);
+            const genNumMatch2 = mid.split('-')[0].match(/^g(\d+)$/); const genNum2 = genNumMatch2? parseInt(genNumMatch2[1],10):1;
+            const paletteIdx2 = (genNum2-1)%GEN_COLORS.length;
+            let labelRad2 = labelRadBase;
+            if(gi2 && gi2.size>1){ const delta2=gi2.idx - gi2.base; labelRad2 = isED ? (labelRadBase + delta2*LABEL_STACK_SPACING) : (labelRadBase - delta2*LABEL_STACK_SPACING); if(labelRad2<10) labelRad2=10; }
+            const lx2=cx+Math.cos(a)*labelRad2, ly2=cy+Math.sin(a)*labelRad2;
+            const isUniversal2 = mid==='0';
+            labels.push({ x: lx2, y: ly2, text: label2, color: isUniversal2? '#ffffff' : GEN_COLORS[paletteIdx2].label });
+        }
+      }
     }
 
     let unisonData: { x:number; y:number; a:number; rad:number } | null = null;
@@ -45,14 +67,15 @@ export function mountCircle(canvas: HTMLCanvasElement){
 
     // Optional equal-division radial lines (non-interactive)
     const wantEDLines = (window as any).__edLines;
-    if(wantEDLines){
+  if(wantEDLines){
       // If points overlay active we have ed-* tones; else synth positions from config
       let edTones = coll.tones.filter(t=> t.id.startsWith('ed-'));
       if(edTones.length === 0){
         const cfg = (coll as any).__edConfig; if(cfg){
           const N = Math.max(1, cfg.divisions|0); const kind = cfg.kind; const periodCents = coll.periodCents; const refHz = cfg.refHz || 1; const periodFreq = refHz * Math.pow(2, periodCents/1200);
           edTones = [] as any;
-          const pushTone = (k:number, pc:number)=>{ const freq = refHz * Math.pow(2, pc/1200); edTones.push({ id:`ed-${k}`, index:k, posCents: pc, cents: pc, freqHz: freq }); };
+          const pStrRaw = Math.round(periodCents*10)/10; const pStr = Math.abs(pStrRaw - Math.round(pStrRaw))<1e-6? `${Math.round(pStrRaw)}c` : `${pStrRaw}c`;
+          const pushTone = (k:number, pc:number)=>{ const freq = refHz * Math.pow(2, pc/1200); const code = kind==='log'?'ed':(kind==='otonal'?'od':'ud'); const label=`${k}\\${N}${code}${pStr}`; edTones.push({ id:`ed-${k}`, index:k, posCents: pc, cents: pc, freqHz: freq, label, __edInfo: { kind, divisions: N, periodCents } } as any); };
           if(kind === 'log'){
             const step = periodCents / N; for(let k=1;k<N;k++){ pushTone(k, k*step); }
           } else if(kind === 'otonal'){
@@ -65,8 +88,21 @@ export function mountCircle(canvas: HTMLCanvasElement){
       ctx.save();
       ctx.strokeStyle='rgba(255,255,255,0.12)'; ctx.lineWidth=1;
       for(const t of edTones){
-        const p = t.posCents / coll.periodCents; const { x, y } = spiralCoord(p);
+        const p = t.posCents / coll.periodCents; const { x, y, a, rad } = spiralCoord(p);
         ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x,y); ctx.stroke();
+        // If points overlay is OFF (so these are synthetic), also push labels outward
+        // Or if points are ON we already handled labels earlier.
+        // Detect points ON via presence of ed-* tones in coll itself.
+        // We'll add labels in both cases to ensure consistency, but guard against duplicates by checking existing label for same angle & text.
+        const pointsOverlayOn = coll.tones.some(tt=> tt.id.startsWith('ed-'));
+        if(!pointsOverlayOn){
+          const labelText = computeLabel(t as Tone, roots, multiGen);
+          const OUT_OFFSET = 16;
+            const labelRad = rad + OUT_OFFSET;
+            const lx = cx + Math.cos(a)*labelRad;
+            const ly = cy + Math.sin(a)*labelRad;
+            labels.push({ x: lx, y: ly, text: labelText, color: '#cccccc' });
+        }
       }
       ctx.restore();
     }

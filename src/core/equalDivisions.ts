@@ -34,6 +34,13 @@ export function buildEqualDivisions(opts: EqualDivisionOptions): ToneCollection 
 
   const tones: Tone[] = [];
 
+  function periodLabel(pc:number){
+    const rounded = Math.round(pc * 10)/10;
+    const asInt = Math.round(rounded);
+    return Math.abs(rounded - asInt) < 1e-6 ? `${asInt}c` : `${rounded}c`;
+  }
+  const pStr = periodLabel(periodCents);
+
   if (kind === 'log') {
     // Classic equal temperament: constant cents step
     const step = periodCents / N;
@@ -42,7 +49,8 @@ export function buildEqualDivisions(opts: EqualDivisionOptions): ToneCollection 
       const posCents = k * step; // < periodCents
       const centsAbs = posCents; // relative to root
       const freqHz = centsToHz(posCents - refNoteCents, refHz);
-      tones.push({ id: `${idPrefix}-${k}`, index: k, posCents, cents: centsAbs, freqHz, label: labelGenerator?.(k, N) });
+  const label = `${k}\\${N}ed${pStr}`;
+  tones.push({ id: `${idPrefix}-${k}`, index: k, posCents, cents: centsAbs, freqHz, label, ...( { __edInfo: { kind: 'log', divisions: N, periodCents } } as any) });
     }
   } else if (kind === 'otonal') {
       // Arithmetic in frequency: f_k = f0 + (fP - f0) * k / N
@@ -71,7 +79,8 @@ export function buildEqualDivisions(opts: EqualDivisionOptions): ToneCollection 
           if(posCents >= periodCents) posCents -= periodCents;
           centsAbs = posCents;
         }
-        tones.push({ id: `${idPrefix}-otonal-${k}`, index: k, posCents, cents: centsAbs, freqHz: f, ...(rRatio? { ratio: rRatio }: {}), label: labelGenerator?.(k, N) });
+  const label = `${k}\\${N}od${pStr}`;
+  tones.push({ id: `${idPrefix}-otonal-${k}`, index: k, posCents, cents: centsAbs, freqHz: f, ...(rRatio? { ratio: rRatio }: {}), label, ...( { __edInfo: { kind: 'otonal', divisions: N, periodCents } } as any) });
       }
   } else { // 'utonal'
     // Arithmetic in reciprocal frequency: 1/f_k = 1/f0 + (1/fP - 1/f0) * k / N
@@ -102,7 +111,8 @@ export function buildEqualDivisions(opts: EqualDivisionOptions): ToneCollection 
         if (posCents >= periodCents) posCents -= periodCents;
         centsAbs = posCents;
       }
-      tones.push({ id: `${idPrefix}-utonal-${k}`, index: k, posCents, cents: centsAbs, freqHz: f, ...(rRatio? { ratio: rRatio }: {}), label: labelGenerator?.(k, N) });
+  const label = `${k}\\${N}ud${pStr}`;
+  tones.push({ id: `${idPrefix}-utonal-${k}`, index: k, posCents, cents: centsAbs, freqHz: f, ...(rRatio? { ratio: rRatio }: {}), label, ...( { __edInfo: { kind: 'utonal', divisions: N, periodCents } } as any) });
     }
   }
 
