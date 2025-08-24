@@ -1,4 +1,4 @@
-import { stackGenerator, type Interval, type ToneCollection, ratioDiv, ratioMul, ratioCompare, type Tone } from '../core/tuning';
+import { stackGenerator, type Interval, type ToneCollection, ratioDiv, ratioMul, ratioCompare, type Tone, intervalToCents } from '../core/tuning';
 
 export interface MultiGenSpec {
   interval: Interval;
@@ -42,9 +42,13 @@ export function buildMultiScale(p: MultiBuildParams): MultiBuildResult {
   // Inject universal unison before normalization
   merged = injectUniversalUnison(merged, p.refHz, p.periodInterval);
   // Attach generator metadata for signed label computation
-  const roots: Record<string, number> = {}; const steps: Record<string, number> = {};
-  for(const g of p.generators){ roots[g.idPrefix] = g.rootIndex; steps[g.idPrefix] = g.steps; }
-  (merged as any).__genMeta = { roots, steps };
+  const roots: Record<string, number> = {}; const steps: Record<string, number> = {}; const intervals: Record<string, { cents:number; isRatio:boolean }> = {};
+  for(const g of p.generators){
+    roots[g.idPrefix] = g.rootIndex; steps[g.idPrefix] = g.steps;
+    const cents = intervalToCents(g.interval);
+    intervals[g.idPrefix] = { cents, isRatio: g.interval.kind==='ratio' };
+  }
+  (merged as any).__genMeta = { roots, steps, intervals };
   // Normalize ratios using universal unison
   const rootTone = merged.tones.find(t=> t.id==='0') || merged.tones[0];
   normalizeRatios(merged, rootTone, p.periodInterval);

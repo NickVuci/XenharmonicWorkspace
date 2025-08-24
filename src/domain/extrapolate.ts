@@ -10,6 +10,16 @@ export interface GeneratorIntervalInfo { cents: number; ratio?: Ratio; }
  */
 export function getGeneratorIntervals(coll: ToneCollection): Record<string, GeneratorIntervalInfo> {
   const map: Record<string, GeneratorIntervalInfo> = {};
+  const meta: any = (coll as any).__genMeta;
+  if(meta && meta.intervals){
+    for(const k of Object.keys(meta.intervals)){
+      const info = meta.intervals[k];
+      map[k] = { cents: info.cents };
+    }
+  }
+  // Fallback inference if metadata incomplete
+  const missing: string[] = [];
+  for(const pref of Object.keys(map)) if(map[pref].cents === undefined) missing.push(pref);
   const byPrefix: Record<string, { idx: number; cents: number; ratio?: Ratio }[]> = {};
   for(const t of coll.tones){
     const [pref, stepStr] = t.id.split('-');
@@ -18,31 +28,20 @@ export function getGeneratorIntervals(coll: ToneCollection): Record<string, Gene
     (byPrefix[pref] ||= []).push({ idx, cents: t.cents, ratio: t.ratio });
   }
   for(const pref of Object.keys(byPrefix)){
+    // always attempt to enrich with ratio if missing
     const arr = byPrefix[pref];
     if(arr.length < 2) continue;
     arr.sort((a,b)=> a.idx - b.idx);
-    let bestStep: number | null = null;
-    let bestCents = 0;
-    let bestRatio: Ratio | undefined;
-    // Examine pairs to find smallest positive index difference
-    for(let i=0;i<arr.length;i++){
-      for(let j=i+1;j<arr.length;j++){
-        const di = arr[j].idx - arr[i].idx;
-        if(di <= 0) continue;
-        const centsDiff = arr[j].cents - arr[i].cents; // linear stacking ⇒ diff proportional to di
-        const stepCents = centsDiff / di;
-        if(bestStep === null || di < bestStep){
-          bestStep = di;
-          bestCents = stepCents;
-          // For ratio, only if both have ratios and di===1 (to avoid needing roots)
-          if(di === 1 && arr[i].ratio && arr[j].ratio){
-            try { bestRatio = ratioDiv(arr[j].ratio!, arr[i].ratio!); } catch { bestRatio = undefined; }
-          } else { bestRatio = undefined; }
-        }
+    const first = arr[0]; const second = arr[1];
+    const di = second.idx - first.idx;
+    if(di>0){
+      const centsStep = (second.cents - first.cents)/di;
+      let stepRatio: Ratio | undefined;
+      if(first.ratio && second.ratio && di===1){
+        try { stepRatio = ratioDiv(second.ratio, first.ratio); } catch {}
       }
-    }
-    if(bestStep !== null){
-      map[pref] = { cents: bestCents, ...(bestRatio? { ratio: bestRatio } : {}) };
+      if(!map[pref]) map[pref] = { cents: centsStep };
+      if(stepRatio) map[pref].ratio = stepRatio;
     }
   }
   return map;
