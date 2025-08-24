@@ -205,11 +205,11 @@ function rebuild(){
   const gens = [
     { interval: P.generatorInterval, steps: P.steps, rootIndex: Number(generatorRoot.value)||0, includeUnison: true, idPrefix:'g1' },
   ];
-  if(P.generator2Interval){ gens.push({ interval: P.generator2Interval, steps: P.steps2 ?? P.steps, rootIndex: Number(generator2Root.value)||0, includeUnison: false, idPrefix:'g2' }); }
+  if(P.generator2Interval){ gens.push({ interval: P.generator2Interval, steps: P.steps2 ?? P.steps, rootIndex: Number(generator2Root.value)||0, includeUnison: true, idPrefix:'g2' }); }
   P.dynamicIntervals.forEach((iv: Interval, i: number)=>{
     const dg = dynamicGenerators[i];
     const rootIdx = dg ? (Number(dg.root.value)||0) : 0;
-    gens.push({ interval: iv, steps: P.dynamicSteps[i] ?? P.steps, rootIndex: rootIdx, includeUnison: false, idPrefix: 'g'+(i+3) });
+  gens.push({ interval: iv, steps: P.dynamicSteps[i] ?? P.steps, rootIndex: rootIdx, includeUnison: true, idPrefix: 'g'+(i+3) });
   });
   const mergeTol = P.collapse ? P.collapseTolerance : 0.0000001; // near zero => keep distinct unless exactly overlapping
   const r = buildMultiScale({ periodInterval: P.periodInterval, generators: gens, refHz: P.refHz, mergeToleranceCents: mergeTol, preserveCrossPrefixDuplicates: !P.collapse });
