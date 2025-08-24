@@ -162,13 +162,14 @@ export function mountLattice(canvas: HTMLCanvasElement){
         for(const t of g1Tones){
           const step = t.id==='0'?0: parseInt(t.id.split('-')[1],10)||0;
           // Horizontal shift per layer in triangular mode using offsetSteps
-      let sGlobal = step + (mode==='triangular'? k2*offsetSteps : 0);
-          const tx = mode==='square'? sGlobal : (sGlobal + 0.0); // in triangular ex already includes shift
+          // Apply horizontal shift for each vertical layer in BOTH square and triangular modes
+          let sGlobal = step + k2*offsetSteps;
+          const tx = sGlobal; // transformed later per mode
           const tyUnits = mode==='square'? k2 : k2; // we transform below
           let x:number, y:number;
           if(mode==='square'){
-            x = cx + tx*cell; y = cy - tyUnits*cell;
-          } else { // triangular coordinates
+            x = cx + tx*cell; y = cy - tyUnits*cell; // horizontal shift applied via tx
+          } else { // triangular coordinates with basis vectors
             const exx = cell, eyx = cell/2, eyy = -cell*Math.sqrt(3)/2; // ex=(1,0) ey=(1/2,-√3/2)
             const px = tx*exx + k2*eyx; const py = k2*eyy; // note tx already includes shift
             x = cx + px; y = cy + py; // py already negative upwards
