@@ -35,10 +35,16 @@ export function computeLabel(tone: Tone, roots: Record<string, number>, multiGen
     const code = edInfo.kind === 'log' ? 'ed' : (edInfo.kind === 'otonal' ? 'od' : 'ud');
     const N = edInfo.divisions;
     const step = tone.index;
-    const pc = typeof edInfo.periodCents === 'number' ? edInfo.periodCents : undefined;
-    const rounded = pc!==undefined? Math.round(pc*10)/10 : undefined;
-    const asInt = rounded!==undefined? Math.round(rounded): undefined;
-    const pStr = rounded===undefined? 'p' : (Math.abs(rounded - (asInt as number)) < 1e-6 ? `${asInt}c` : `${rounded}c`);
+    let pStr: string;
+    if(edInfo.periodRatio){
+      const r = edInfo.periodRatio;
+      pStr = (r.d === 1n) ? `${r.n}` : `${r.n}/${r.d}`;
+    } else if(typeof edInfo.periodCents === 'number'){
+      const pc = edInfo.periodCents; const rounded = Math.round(pc*10)/10; const asInt = Math.round(rounded);
+      pStr = Math.abs(rounded - asInt) < 1e-6 ? `${asInt}c` : `${rounded}c`;
+    } else {
+      pStr = 'p';
+    }
     return `${step}\\${N}${code}${pStr}`;
   }
   // Fallback legacy ed-* prefix (before metadata injection)

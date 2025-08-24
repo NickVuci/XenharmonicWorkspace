@@ -1,4 +1,5 @@
 import type { Tone, ToneCollection, Interval } from './core/tuning';
+import { getRootsMeta } from './renderers/shared';
 import { approxRatioFromCents } from './ratioApprox';
 
 export interface LastParams {
@@ -24,6 +25,7 @@ export function renderPitchTable(deps: PitchAnalysisDeps){
   const tbody = deps.table.querySelector('tbody')!;
   tbody.innerHTML='';
   const multiGen = !!lastParams?.generator2Interval;
+  const roots = coll ? getRootsMeta(coll) : {};
   let ordinal = 0;
   // Identify new root (posCents==0 after rotation) if present
   const root = coll.tones.find(t=> Math.abs(t.posCents) < 1e-6) || coll.tones[0];
@@ -54,26 +56,28 @@ export function renderPitchTable(deps: PitchAnalysisDeps){
       ratioStr = '~'+approxRatioFromCents(delta).ratio;
     }
     // Derive signed generator label matching diagram notation: g + signed offset (multi-gen) or just signed offset (single gen)
-    let displayId = '';
-    if(t.id==='0'){ displayId = '0'; }
-    else {
+    let displayId: string;
+    if(t.id==='0'){
+      displayId = '0';
+    } else if((t as any).__edInfo){
+      const edInfo: any = (t as any).__edInfo;
+      const kindLetter = edInfo.kind === 'log' ? 'e' : (edInfo.kind === 'otonal' ? 'o' : 'u');
+      // Future: collection index when multiple ED overlays exist; for now 1
+      const collectionIdx = 1;
+      displayId = `${kindLetter}${collectionIdx}.${t.index}`;
+    } else {
+      // Generator tone: gN+/-offset relative to its root
       const parts = t.id.split('-');
       if(parts.length===2){
-        const gen = parts[0];
+        const genPrefix = parts[0];
         const stepIdx = parseInt(parts[1],10);
-        // Retrieve generator root offsets if metadata is attached to collection
-        const genMeta: any = (coll as any).__genMeta || { roots:{} };
-        const roots: Record<string, number> = genMeta.roots || {};
-        const rootIdx = roots[gen] ?? 0;
+        const rootIdx = roots[genPrefix] ?? 0;
         const signed = stepIdx - rootIdx;
-        const genNumMatch = gen.match(/^g(\d+)$/); const genNum = genNumMatch? genNumMatch[1]:gen;
-        if(multiGen){
-          displayId = `${genNum}${signed>0? '+'+signed : String(signed)}`;
-        } else {
-          displayId = signed>0? '+'+signed : String(signed);
-        }
+        const genNumMatch = genPrefix.match(/^g(\d+)$/); const genNum = genNumMatch? genNumMatch[1]:genPrefix.replace('g','');
+        const signStr = signed>=0? `+${signed}` : `${signed}`;
+        displayId = `g${genNum}${signStr}`;
       } else {
-        displayId = t.id; // fallback
+        displayId = t.id;
       }
     }
     tr.innerHTML = `<td style="padding:2px 4px;">${ordinal}</td>`+

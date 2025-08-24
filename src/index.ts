@@ -229,7 +229,7 @@ function rebuild(){
   const r = buildMultiScale({ periodInterval: P.periodInterval, generators: gens, refHz: P.refHz, mergeToleranceCents: mergeTol, preserveCrossPrefixDuplicates: !P.collapse });
   newColl = r.coll; lp = r.lastParams;
   // Attach equal division config for potential overlay/lines rendering
-  (newColl as any).__edConfig = { kind: P.equalKind, divisions: P.equalDivisions, refHz: P.refHz, periodCents: P.periodCents };
+  (newColl as any).__edConfig = { kind: P.equalKind, divisions: P.equalDivisions, refHz: P.refHz, periodCents: P.periodCents, periodRatio: P.periodInterval.kind==='ratio'? P.periodInterval.ratio : undefined };
   // Optional ED overlay
   if(equalPointsChk.checked){
     const ed = buildEqualDivisions({ period: P.periodInterval, divisions: P.equalDivisions, kind: P.equalKind, refHz: P.refHz, refNoteCents: 0, idPrefix: 'ed' });
