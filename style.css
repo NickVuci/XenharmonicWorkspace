@@ -10,7 +10,7 @@ header h1 { font-size: 16px; font-weight: 600; margin: 0 8px 0 0; color: var(--i
 .controls { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items: start;
   background: color-mix(in oklab, var(--panel) 92%, black 8%);
   border: 1px solid #243257; border-radius: 12px; padding: 8px 12px; }
-.controls-left { display:flex; flex-direction:row; align-items:flex-start; }
+.controls-left { display:flex; flex-direction:row; align-items:flex-start; gap:16px; }
 .controls-main { display:flex; flex-direction:column; gap:8px; }
 .controls label { color: var(--muted); font-size: 12px; }
 .controls input, .controls select { background: #0f162b; border: 1px solid #243257; color: var(--ink);
@@ -51,7 +51,14 @@ header h1 { font-size: 16px; font-weight: 600; margin: 0 8px 0 0; color: var(--i
 /* Center labels in right side panel sections */
 .side-panel .panel-section > label { text-align:center; }
 .seg { display:inline-flex; gap:12px; align-items:center; padding: 6px 12px; border:1px solid #273a75; border-radius: 10px; }
-.views-box { flex-direction:column; width:120px; height:120px; justify-content:flex-start; align-items:flex-start; margin-right:12px; }
+.views-box { flex-direction:column; width:120px; height:120px; justify-content:flex-start; align-items:flex-start; }
+.period-box { flex-direction:column; width:140px; min-height:120px; justify-content:flex-start; align-items:stretch; gap:8px; }
+.period-box input[type=text]{ width:100%; }
+.period-box .period-collapse { display:flex; flex-direction:column; gap:6px; align-items:stretch; }
+.period-box .collapse-row { display:flex; gap:8px; align-items:center; font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:0.5px; }
+.period-box .collapse-row input[type=checkbox]{ margin:0; }
+.period-box .collapse-tolerance-row { display:flex; gap:8px; align-items:center; }
+.period-box .collapse-tolerance-row .unit-label { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:0.5px; }
 /* Collapse controls column layout */
 .collapse-controls input[type=number]{ width:60px; }
 .collapse-controls label { font-size:11px; color:var(--muted); }
