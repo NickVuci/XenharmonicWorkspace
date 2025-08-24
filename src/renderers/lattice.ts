@@ -12,6 +12,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
   let mode: 'square' | 'triangular' = 'square';
   let zoom = 1;
   let nodes: NodeGeom[] = [];
+  let labelMode: 'ratio' | 'cents' = 'ratio';
   let offsetText = '0'; // integer step reference into generated set when single generator (0 = aligned)
   let offsetSteps = 0;  // parsed integer (can be negative)
 
@@ -28,6 +29,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
       <input data-act="offset" type="number" step="1" min="-64" max="64" value="0" title="Vertical offset step (only no 2nd generator, 0=center)" style="height:26px;width:52px;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;padding:0 4px;font-size:11px;text-align:center" />
       <button data-act="offset-inc" title="Increase offset" style="width:20px;height:26px;background:#1a2538;color:#9fc3ff;border:1px solid #33485f;border-radius:4px;cursor:pointer;">▴</button>
     </div>
+    <button data-act="labelmode" style="height:26px;padding:0 6px;background:#1d2b46;color:#d8ecff;border:1px solid #33485f;border-radius:4px;cursor:pointer;font-size:11px" title="Toggle label mode (ratio / cents)">R</button>
   `;
   parent.appendChild(ui);
 
@@ -46,6 +48,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
   else if(act==='mode'){ mode = mode==='square' ? 'triangular' : 'square'; (b as HTMLButtonElement).textContent = mode==='square' ? 'Sq' : 'Tri'; requestDraw(); }
   else if(act==='offset-inc'){ const inp = ui.querySelector<HTMLInputElement>('input[data-act="offset"]'); if(inp){ inp.value = String(parseInt(inp.value||'0',10)+1); offsetText=inp.value; parseOffset(); requestDraw(); } }
   else if(act==='offset-dec'){ const inp = ui.querySelector<HTMLInputElement>('input[data-act="offset"]'); if(inp){ inp.value = String(parseInt(inp.value||'0',10)-1); offsetText=inp.value; parseOffset(); requestDraw(); } }
+  else if(act==='labelmode'){ labelMode = labelMode==='ratio' ? 'cents' : 'ratio'; (b as HTMLButtonElement).textContent = labelMode==='ratio' ? 'R' : 'C'; requestDraw(); }
   });
   ui.addEventListener('change', e=>{
     const inp = (e.target as HTMLElement).closest('input[data-act="offset"]') as HTMLInputElement | null;
@@ -135,10 +138,36 @@ export function mountLattice(canvas: HTMLCanvasElement){
     const roots = getRootsMeta(coll); const multi = isMultiGen(coll);
     const r = DOT_BASE_R * dpr * Math.min(1.6, Math.max(0.55, cell/70));
     nodes = [];
+    const labelFor = (t: Tone) => {
+      if(labelMode==='ratio'){
+        if(t.ratio){ return `${t.ratio.n}/${t.ratio.d}`; }
+        // fallback to generator/g step label for non-ratio
+        return computeLabel(t, roots, multi);
+      } else { // cents
+        const c = t.posCents; // wrapped position
+        return (Math.round(c*100)/100).toString() + 'c';
+      }
+    };
+  const rootG1 = roots['g1'] || 0;
     if(hasG2){
-      // Multi-generator: use existing deriveCoords
+      // Multi-generator: shift each generator's coordinate by its root index so unison stays fixed
       for(const t of tones){
-        const { gx, gy } = deriveCoords(t); if(!isFinite(gx)||!isFinite(gy)) continue;
+        let { gx, gy } = deriveCoords(t); if(!isFinite(gx)||!isFinite(gy)) continue;
+        if(t.id !== '0'){
+          const [prefix, stepStr] = t.id.split('-');
+          const rootShift = roots[prefix];
+          if(typeof rootShift === 'number' && !isNaN(rootShift)){
+            const stepVal = parseInt(stepStr||'0',10)||0;
+            const adj = stepVal - rootShift;
+            if(prefix==='g1'){ gx = adj; /* gy unchanged */ }
+            else if(prefix==='g2'){ gy = adj; }
+            else if(/^g\d+$/.test(prefix)){
+              // For higher generators keep diagonal projection pattern based on adjusted step
+              const n = parseInt(prefix.slice(1),10);
+              gx = adj; gy = adj*(n-1);
+            }
+          }
+        }
         const tx = mode==='square' ? gx : (gx + 0.5*gy);
         const tyUnits = mode==='square' ? gy : (-sqrt3/2)*gy;
         const x = cx + tx*cell; const y = cy - tyUnits*cell;
@@ -146,12 +175,12 @@ export function mountLattice(canvas: HTMLCanvasElement){
         const isUnison = t.id==='0';
         if(isUnison){ drawUnisonDot(ctx, { x, y, r }); }
         else { ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle = t.id.startsWith('g1-')? '#7aa2ff' : (t.id.startsWith('g2-')? '#ffb37a' : '#9fb0c9'); ctx.fill(); ctx.strokeStyle='#17202e'; ctx.lineWidth=1.1; ctx.stroke(); }
-        if(cell > 55){ const label = computeLabel(t, roots, multi); drawLabel(ctx, { x, y: y - (r+6), text: label, color:'#d4e6ff', baseline:'middle' }); }
+  if(cell > 55){ drawLabel(ctx, { x, y: y - (r+6), text: labelFor(t), color:'#d4e6ff', baseline:'middle' }); }
         nodes.push({ x, y, r: r+2, tone: t });
       }
     } else {
       // Single generator with offset replication.
-      const g1Tones = tones.filter(t=> t.id==='0' || t.id.startsWith('g1-'));
+    const g1Tones = tones.filter(t=> t.id==='0' || t.id.startsWith('g1-'));
       // Determine horizontal indexing range present
       const stepIndices = g1Tones.map(t=> t.id==='0'?0: parseInt(t.id.split('-')[1],10)||0);
       const maxStep = Math.max(...stepIndices, 0);
@@ -160,7 +189,8 @@ export function mountLattice(canvas: HTMLCanvasElement){
       const rowsNeeded = Math.ceil((canvas.height/2)/cell)+1;
     for(let k2=-rowsNeeded; k2<=rowsNeeded; k2++){
         for(const t of g1Tones){
-          const step = t.id==='0'?0: parseInt(t.id.split('-')[1],10)||0;
+      const rawStep = t.id==='0'? 0 : (parseInt(t.id.split('-')[1],10)||0);
+      const step = t.id==='0'? 0 : (rawStep - rootG1); // signed relative to rotation
           // Horizontal shift per layer in triangular mode using offsetSteps
           // Apply horizontal shift for each vertical layer in BOTH square and triangular modes
           let sGlobal = step + k2*offsetSteps;
@@ -181,7 +211,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
             const isUnison = t.id==='0';
             if(isUnison){ drawUnisonDot(ctx, { x, y, r }); }
             else { ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle = '#7aa2ff'; ctx.fill(); ctx.strokeStyle='#17202e'; ctx.lineWidth=1.1; ctx.stroke(); }
-            if(cell>55){ const label = computeLabel(t, roots, multi); drawLabel(ctx,{ x, y: y-(r+6), text: label, color:'#d4e6ff', baseline:'middle'}); }
+            if(cell>55){ drawLabel(ctx,{ x, y: y-(r+6), text: labelFor(t), color:'#d4e6ff', baseline:'middle'}); }
             nodes.push({ x, y, r: r+2, tone: t });
           } else {
             // Non-playable ghost node (smaller, hollow)
