@@ -63,7 +63,14 @@ export function mountCircle(canvas: HTMLCanvasElement){
       const mergedIds: string[] | undefined = (unisonTone as any).mergedIds; if(mergedIds && mergedIds.length){ for(const mid of mergedIds){ const gi2 = groupIndex.get(mid); if(!gi2) continue; const label2 = computeLabel({ id: mid, index:0, posCents: unisonTone.posCents, cents: unisonTone.cents, freqHz: unisonTone.freqHz } as Tone, roots, multiGen); const genNumMatch2 = mid.split('-')[0].match(/^g(\d+)$/); const genNum2 = genNumMatch2? parseInt(genNumMatch2[1],10):1; const paletteIdx2 = (genNum2-1)%GEN_COLORS.length; let labelRad2 = labelRadBase; if(gi2 && gi2.size>1){ const delta2=gi2.idx - gi2.base; labelRad2 = labelRadBase - delta2*LABEL_STACK_SPACING; if(labelRad2<10) labelRad2=10; } const lx2 = cx + Math.cos(a)*labelRad2; const ly2 = cy + Math.sin(a)*labelRad2; const isUniversal2 = mid==='0'; labels.push({ x: lx2, y: ly2, text: label2, color: isUniversal2? '#ffffff' : GEN_COLORS[paletteIdx2].label }); } }
     }
 
-    if(unisonTone){ const periodFreq = unisonTone.freqHz * Math.pow(2, coll.periodCents/1200); const periodTone: Tone = { id: 'period', index: unisonTone.index + 1, posCents: coll.periodCents, cents: coll.periodCents, freqHz: periodFreq, label: 'P' }; periodDot = { x: periodX, y: periodY, r: r+3, tone: periodTone }; labels.push({ x: periodX, y: periodY, text: 'P', color: '#ffffff' }); }
+    if(unisonTone){
+      const periodFreq = unisonTone.freqHz * Math.pow(2, coll.periodCents/1200);
+      const periodTone: Tone = { id: 'period', index: unisonTone.index + 1, posCents: coll.periodCents, cents: coll.periodCents, freqHz: periodFreq, label: 'P' };
+      periodDot = { x: periodX, y: periodY, r: r+3, tone: periodTone };
+      // Place label slightly above the period dot
+      const LABEL_OFFSET = (r+3) + 6; // dot radius plus padding
+      labels.push({ x: periodX, y: periodY - LABEL_OFFSET, text: 'P', color: '#ffffff' });
+    }
 
     // Optional equal-division radial lines (non-interactive)
     const wantEDLines = (window as any).__edLines;
