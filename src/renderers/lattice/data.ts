@@ -94,8 +94,14 @@ export function buildExtrapGrid(args: {
   extrapolateInterval: (coll: ToneCollection, gx:number, gy:number, pairGX:string, pairGY:string)=> { posCents:number; ratio?: { n: number | bigint; d: number | bigint } } | null;
 }): ExtrapNode[] {
   const { coll, prepared, pairGX, pairGY, usePairSelection, showExtrap, Nx, Ny, rootFreq, extrapolateInterval } = args;
-  // key excludes Nx/Ny? they matter for extent; include
-  const key = [coll.tones.length, pairGX, pairGY, usePairSelection?'1':'0', showExtrap?'1':'0', Nx, Ny, rootFreq.toFixed(3)].join('|');
+  // Include generator roots + interval cents signatures so cache invalidates when generator values change.
+  const meta: any = (coll as any).__genMeta || {};
+  const roots: Record<string, number> = meta.roots || {};
+  const intervals: Record<string, { cents:number }> = meta.intervals || {};
+  const ordered = Object.keys(intervals).sort((a,b)=> a.localeCompare(b));
+  const rootsSig = Object.keys(roots).sort().map(k=> k+':'+roots[k]).join(',');
+  const ivSig = ordered.map(k=> k+':'+intervals[k].cents.toFixed(5)).join(',');
+  const key = [coll.tones.length, pairGX, pairGY, usePairSelection?'1':'0', showExtrap?'1':'0', Nx, Ny, rootFreq.toFixed(3), rootsSig, ivSig].join('|');
   if(extrapCacheKey===key) return extrapCache;
   const mapX = prepared.perGenerator.get(pairGX) || new Map<number,Tone>();
   const mapY = prepared.perGenerator.get(pairGY) || new Map<number,Tone>();
