@@ -4,6 +4,8 @@ export interface GeometryBackend {
   id: GeometryMode;
   /** Project logical lattice coordinates (gx, gy) into abstract grid units prior to pixel scaling and centering. */
   project(gx: number, gy: number): { xUnits: number; yUnits: number };
+  /** Inverse project from abstract grid units (xUnits,yUnits) back to fractional (gx,gy). */
+  inverse(xUnits: number, yUnits: number): { gx: number; gy: number };
   /** Draw the infinite-ish grid covering the visible canvas area. */
   drawGrid(ctx: CanvasRenderingContext2D, cx: number, cy: number, width: number, height: number, cell: number): void;
 }
@@ -11,6 +13,7 @@ export interface GeometryBackend {
 export const squareGeometry: GeometryBackend = {
   id: GeometryMode.Square,
   project(gx, gy){ return { xUnits: gx, yUnits: gy }; },
+  inverse(xUnits, yUnits){ return { gx: xUnits, gy: yUnits }; },
   drawGrid(ctx, cx, cy, width, height, cell){
     ctx.beginPath();
     ctx.lineWidth = 1;
@@ -29,6 +32,12 @@ export const triangularGeometry: GeometryBackend = {
   project(gx, gy){
     // xUnits matches previous tx = gx + 0.5*gy; yUnits matches previous tyUnits = (-sqrt3/2)*gy (note sign inversion handled by caller when computing pixel y)
     return { xUnits: gx + 0.5*gy, yUnits: gy * (SQRT3/2) }; // caller subtracts yUnits*cell from cy
+  },
+  inverse(xUnits, yUnits){
+    // From project: xUnits = gx + 0.5*gy; yUnits = (√3/2)*gy
+    const gy = yUnits / (SQRT3/2);
+    const gx = xUnits - 0.5*gy;
+    return { gx, gy };
   },
   drawGrid(ctx, cx, cy, width, height, cell){
     ctx.beginPath();

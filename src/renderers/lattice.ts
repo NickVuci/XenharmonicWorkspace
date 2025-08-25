@@ -147,14 +147,30 @@ export function mountLattice(canvas: HTMLCanvasElement){
     const dt = performance.now()-t0; frameTimes.push(dt); logBaselineOnce();
   }
 
-  // Picking only for playable tone nodes
+  // Unified pick: map screen -> fractional lattice -> nearest integer (gx,gy) within tolerance then find node.
   function pickToneAt(clientX:number, clientY:number){
-    if(nodesLayoutVersion !== layoutVersion) return null; // stale nodes (shouldn't happen, defensive)
+    if(nodesLayoutVersion !== layoutVersion) return null;
     const rect = canvas.getBoundingClientRect();
-    const x = (clientX - rect.left) * dpr;
-    const y = (clientY - rect.top) * dpr;
-    for(const n of nodes){ const dx=x-n.x, dy=y-n.y; if(dx*dx+dy*dy <= n.r*n.r) return n.tone; }
-    return null;
+    const xPx = (clientX - rect.left) * dpr;
+    const yPx = (clientY - rect.top) * dpr;
+    const cell = BASE_CELL * dpr * zoom;
+    const cxNow = canvas.width/2; const cyNow = canvas.height/2;
+    const geom = getGeometry(mode);
+    // Convert to abstract grid units used by geometry.project
+    const xUnits = (xPx - cxNow) / cell;
+    const yUnits = (cyNow - yPx) / cell; // invert back (since draw used cy - yUnits*cell)
+    const inv = geom.inverse(xUnits, yUnits);
+    const gxRound = Math.round(inv.gx);
+    const gyRound = Math.round(inv.gy);
+    // Find closest node with these logical coords (allow multiple tones share coords only unison duplication case)
+    let best: Tone | null = null; let bestDist2 = Infinity;
+    for(const n of nodes){
+      if(n.gx===gxRound && n.gy===gyRound){
+        const dx = xPx - n.x; const dy = yPx - n.y; const d2 = dx*dx+dy*dy;
+        if(d2 < bestDist2 && d2 <= (n.r*n.r*2.25)){ best=n.tone; bestDist2=d2; }
+      }
+    }
+    return best;
   }
   // Triad plugin state
   let triadActive: string[] = [];
@@ -162,7 +178,6 @@ export function mountLattice(canvas: HTMLCanvasElement){
   const handleTriadPointerDown = (e: PointerEvent)=>{
     if(e.button!==0) return;
     if(mode!==GeometryMode.Triangular){ return; }
-    // Ensure nodes & lastCellUsed reflect current zoom/size before picking
     flushDraw();
     const rect = canvas.getBoundingClientRect();
     const x = (e.clientX - rect.left) * dpr;
