@@ -5,6 +5,7 @@ import { extrapolateInterval } from '../domain/extrapolate';
 import { drawLabel, drawHighlight, DOT_BASE_R, drawUnisonDot } from './drawUtil';
 import { GeometryMode, InputMode, LabelSelection, BASE_CELL, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP, OFFSET_MIN, OFFSET_MAX, ED_DIV_MIN, ED_DIV_MAX, ED_HSTEP_MIN, ED_HSTEP_MAX, LABEL_CELL_THRESHOLD } from './lattice/constants';
 import { createLatticeUI } from './lattice/ui';
+import { getGeometry } from './lattice/geometry';
 
 interface NodeGeom { x:number; y:number; r:number; tone: Tone; gx?:number; gy?:number; }
 
@@ -158,51 +159,9 @@ export function mountLattice(canvas: HTMLCanvasElement){
   });
 
     const cx = canvas.width/2; const cy = canvas.height/2;
-    const sqrt3 = Math.sqrt(3);
   const cell = BASE_CELL * dpr * zoom; // base cell size
-    // Draw infinite lattice grid covering canvas
-  ctx.beginPath(); ctx.lineWidth=1; ctx.strokeStyle = mode===GeometryMode.Square? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.05)';
-  if(mode===GeometryMode.Square){
-      const colsLeft = Math.ceil(cx / cell)+2, colsRight = Math.ceil((canvas.width-cx)/cell)+2;
-      for(let i=-colsLeft;i<=colsRight;i++){ const x = cx + i*cell; ctx.moveTo(x,0); ctx.lineTo(x,canvas.height); }
-      const rowsUp = Math.ceil(cy / cell)+2, rowsDown = Math.ceil((canvas.height-cy)/cell)+2;
-      for(let j=-rowsUp;j<=rowsDown;j++){ const y = cy + j*cell; ctx.moveTo(0,y); ctx.lineTo(canvas.width,y); }
-    } else {
-      // Equilateral triangular grid: three families of parallel lines
-      const exx = cell, exy = 0;               // a = (1,0)
-      const eyx = cell/2, eyy = -cell*sqrt3/2; // b = (1/2,-√3/2)
-      // Axial integer coordinate ranges (i,j)
-      const N = Math.ceil(canvas.width / cell)+4;
-      const M = Math.ceil(canvas.height / (cell*sqrt3/2))+4;
-      // Family 1: j constant (vary i)
-      for(let j=-M; j<=M; j++){
-        const iMin = -N, iMax = N;
-        const x1 = cx + (iMin*exx + j*eyx); const y1 = cy + (iMin*exy + j*eyy);
-        const x2 = cx + (iMax*exx + j*eyx); const y2 = cy + (iMax*exy + j*eyy);
-        ctx.moveTo(x1,y1); ctx.lineTo(x2,y2);
-      }
-      // Family 2: i constant (vary j)
-      for(let i=-N; i<=N; i++){
-        const jMin = -M, jMax = M;
-        const x1 = cx + (i*exx + jMin*eyx); const y1 = cy + (i*exy + jMin*eyy);
-        const x2 = cx + (i*exx + jMax*eyx); const y2 = cy + (i*exy + jMax*eyy);
-        ctx.moveTo(x1,y1); ctx.lineTo(x2,y2);
-      }
-      // Family 3: i + j = k constant (diagonals forming triangles)
-      const kMin = -N - M, kMax = N + M;
-      for(let k=kMin; k<=kMax; k++){
-        // i ranges where j = k - i within [-M, M]
-        let iStart = Math.max(-N, k - M);
-        let iEnd = Math.min(N, k + M);
-        if(iStart > iEnd) continue;
-        const jStart = k - iStart;
-        const jEnd = k - iEnd;
-        const x1 = cx + (iStart*exx + jStart*eyx); const y1 = cy + (iStart*exy + jStart*eyy);
-        const x2 = cx + (iEnd*exx + jEnd*eyx); const y2 = cy + (iEnd*exy + jEnd*eyy);
-        ctx.moveTo(x1,y1); ctx.lineTo(x2,y2);
-      }
-    }
-    ctx.stroke();
+  const geom = getGeometry(mode);
+  geom.drawGrid(ctx, cx, cy, canvas.width, canvas.height, cell);
 
     // Prepare nodes
   const roots = coll? getRootsMeta(coll) : {} as any; const multi = coll? isMultiGen(coll) : false;
@@ -260,9 +219,8 @@ export function mountLattice(canvas: HTMLCanvasElement){
         for(let gy=-Ny; gy<=Ny; gy++){
           for(let gx=-Nx; gx<=Nx; gx++){
             // Skip far off-screen earlier to save work (approx by projected positions)
-            const tx = mode===GeometryMode.Square? gx : (gx + 0.5*gy);
-            const tyUnits = mode===GeometryMode.Square? gy : (-sqrt3/2)*gy;
-            const x = cx + tx*cell; const y = cy - tyUnits*cell;
+            const { xUnits, yUnits } = geom.project(gx, gy);
+            const x = cx + xUnits*cell; const y = cy - yUnits*cell;
             if(x < -r || x > canvas.width + r || y < -r || y > canvas.height + r) continue;
             const intervalInfo = extrapolateInterval(coll, gx, gy, pairGX, pairGY);
             if(!intervalInfo) continue;
@@ -328,9 +286,8 @@ export function mountLattice(canvas: HTMLCanvasElement){
           } else {
             if(prefix==='g1') gx = rel; else if(prefix==='g2') gy = rel; else gx = rel;
           }
-          const tx = mode===GeometryMode.Square? gx : (gx + 0.5*gy);
-          const tyUnits = mode===GeometryMode.Square? gy : (-sqrt3/2)*gy;
-          const x = cx + tx*cell; const y = cy - tyUnits*cell;
+          const { xUnits, yUnits } = geom.project(gx, gy);
+          const x = cx + xUnits*cell; const y = cy - yUnits*cell;
           if(x < -r || x > canvas.width + r || y < -r || y > canvas.height + r) continue;
           ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2);
           ctx.fillStyle = prefix==='g1'? '#7aa2ff' : (prefix==='g2'? '#ffb37a' : '#9fb0c9');
@@ -362,9 +319,8 @@ export function mountLattice(canvas: HTMLCanvasElement){
           const totalSteps = gxh + gy; // combine with vertical primitive step (size 1)
           const posWrapped = ((totalSteps % inputEdDivisions)+inputEdDivisions)%inputEdDivisions;
           const posCents = posWrapped * stepCents;
-          const tx = mode===GeometryMode.Square? gx : (gx + 0.5*gy);
-          const tyUnits = mode===GeometryMode.Square? gy : (-Math.sqrt(3)/2)*gy;
-          const x = cx + tx*cell; const y = cy - tyUnits*cell;
+          const { xUnits, yUnits } = geom.project(gx, gy);
+          const x = cx + xUnits*cell; const y = cy - yUnits*cell;
           if(x < -rUni || x > canvas.width + rUni || y < -rUni || y > canvas.height + rUni) continue;
           ctx.beginPath(); ctx.arc(x,y,rUni,0,Math.PI*2);
           ctx.fillStyle = '#b8cee3'; ctx.fill(); ctx.strokeStyle='#142132'; ctx.lineWidth=1; ctx.stroke();
@@ -405,9 +361,8 @@ export function mountLattice(canvas: HTMLCanvasElement){
           const gxMapped = gx + gy*offsetSteps;
           const tone = stepMap.get(gxMapped);
           if(!tone) continue;
-          const tx = mode===GeometryMode.Square? gx : (gx + 0.5*gy); // keep visual grid stable
-          const tyUnits = mode===GeometryMode.Square? gy : (-sqrt3/2)*gy;
-          const x = cx + tx*cell; const y = cy - tyUnits*cell;
+          const { xUnits, yUnits } = geom.project(gx, gy);
+          const x = cx + xUnits*cell; const y = cy - yUnits*cell;
           if(x < -r || x > canvas.width + r || y < -r || y > canvas.height + r) continue;
           const isUnison = tone.id==='0';
           if(isUnison){ drawUnisonDot(ctx,{x,y,r}); }
@@ -448,6 +403,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
     if(e.button!==0) return; const {x,y}=toCanvas(e); const n=pick(x,y);
     if(n){ downNode=n; emit('tone/select',{id:n.tone.id}); emit('tone/noteOn',{id:n.tone.id, freqHz: n.tone.freqHz}); return; }
     if(mode===GeometryMode.Triangular){
+      // Triad detection retained here; will move to geometry/chords module in Phase 6
       const cx = canvas.width/2; const cy = canvas.height/2; const cell = BASE_CELL * dpr * zoom; const sqrt3=Math.sqrt(3);
       const dx = (x - cx)/cell; const gyf = ( (y - cy) / (sqrt3/2*cell) ); const gxf = dx - 0.5*gyf;
       const i = Math.floor(gxf); const j = Math.floor(gyf); const fx = gxf - i; const fy = gyf - j;
