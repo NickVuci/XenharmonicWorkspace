@@ -37,16 +37,13 @@ export function mountLattice(canvas: HTMLCanvasElement){
   const ui = document.createElement('div');
   ui.style.position='absolute'; ui.style.top='6px'; ui.style.right='6px'; ui.style.display='flex'; ui.style.alignItems='center'; ui.style.gap='4px'; ui.style.zIndex='10';
   ui.innerHTML = `
-    <button data-act="mode" style="height:26px;padding:0 6px;background:#263b5d;color:#fff;border:1px solid #33485f;border-radius:4px;cursor:pointer;font-size:11px" title="Toggle lattice geometry">Sq</button>
     <div style="display:flex;align-items:center;gap:2px;">
       <button data-act="offset-dec" title="Decrease offset" style="width:20px;height:26px;background:#1a2538;color:#9fc3ff;border:1px solid #33485f;border-radius:4px;cursor:pointer;">▾</button>
       <input data-act="offset" type="number" step="1" min="-64" max="64" value="0" title="Vertical offset step (only no 2nd generator, 0=center)" style="height:26px;width:52px;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;padding:0 4px;font-size:11px;text-align:center" />
       <button data-act="offset-inc" title="Increase offset" style="width:20px;height:26px;background:#1a2538;color:#9fc3ff;border:1px solid #33485f;border-radius:4px;cursor:pointer;">▴</button>
     </div>
-    <button data-act="labelmode" style="height:26px;padding:0 6px;background:#1d2b46;color:#d8ecff;border:1px solid #33485f;border-radius:4px;cursor:pointer;font-size:11px" title="Toggle label mode (ratio / cents)">R</button>
-  <button data-act="extrap" style="height:26px;padding:0 6px;background:#1d2b46;color:#cfe6ff;border:1px solid #33485f;border-radius:4px;cursor:pointer;font-size:11px" title="Toggle extrapolated interval grid">Ex</button>
-  <button data-act="extrap-labelmode" style="height:26px;padding:0 6px;background:#1d2b46;color:#d8ecff;border:1px solid #33485f;border-radius:4px;cursor:pointer;font-size:11px" title="Cycle extrapolated label mode (ratio / cents / coords / ratio+coords / fullratio)">XR</button>
-  <button data-act="ed-steps" style="height:26px;padding:0 6px;background:#1d2b46;color:#e0f2ff;border:1px solid #33485f;border-radius:4px;cursor:pointer;font-size:11px" title="Toggle ED step labels (Equal mode)">St</button>
+    <button data-act="extrap" style="height:26px;padding:0 6px;background:#1d2b46;color:#cfe6ff;border:1px solid #33485f;border-radius:4px;cursor:pointer;font-size:11px" title="Toggle extrapolated interval grid">Ex</button>
+    <select data-act="label-select" title="Label display mode" style="height:26px;background:#1d2b46;color:#e0f4ff;border:1px solid #33485f;border-radius:4px;font-size:11px;padding:0 4px;min-width:90px;"></select>
   `;
   parent.appendChild(ui);
   // Zoom control stack bottom-right
@@ -57,6 +54,14 @@ export function mountLattice(canvas: HTMLCanvasElement){
     <button data-act="zoom-in" style="width:32px;height:32px;background:#162f50;color:#fff;border:1px solid #365a82;border-radius:6px;cursor:pointer;font-size:18px;line-height:1;">+</button>
   `;
   parent.appendChild(zoomStack);
+  // Geometry (lattice type) button above zoom controls
+  const modeBtn = document.createElement('button');
+  modeBtn.dataset.act='mode';
+  modeBtn.textContent='Sq';
+  modeBtn.title='Toggle lattice geometry';
+  modeBtn.style.cssText='position:absolute; right:6px; bottom:82px; width:32px; height:32px; background:#263b5d; color:#fff; border:1px solid #33485f; border-radius:6px; cursor:pointer; font-size:11px; z-index:12; display:flex; align-items:center; justify-content:center;';
+  modeBtn.addEventListener('click', ()=>{ mode = mode==='square' ? 'triangular' : 'square'; modeBtn.textContent = mode==='square' ? 'Sq' : 'Tri'; requestDraw(); });
+  parent.appendChild(modeBtn);
   // Input configuration panel
   function ensureInputPanel(gPrefixes: string[]){
     if(!inputWrap){
@@ -178,14 +183,9 @@ export function mountLattice(canvas: HTMLCanvasElement){
   else if(act==='mode'){ mode = mode==='square' ? 'triangular' : 'square'; (b as HTMLButtonElement).textContent = mode==='square' ? 'Sq' : 'Tri'; requestDraw(); }
   else if(act==='offset-inc'){ const inp = ui.querySelector<HTMLInputElement>('input[data-act="offset"]'); if(inp){ inp.value = String(parseInt(inp.value||'0',10)+1); offsetText=inp.value; parseOffset(); requestDraw(); } }
   else if(act==='offset-dec'){ const inp = ui.querySelector<HTMLInputElement>('input[data-act="offset"]'); if(inp){ inp.value = String(parseInt(inp.value||'0',10)-1); offsetText=inp.value; parseOffset(); requestDraw(); } }
-  else if(act==='labelmode'){ labelMode = labelMode==='ratio' ? 'cents' : 'ratio'; (b as HTMLButtonElement).textContent = labelMode==='ratio' ? 'R' : 'C'; requestDraw(); }
+  // removed old labelmode button
   else if(act==='extrap'){ showExtrap = !showExtrap; (b as HTMLButtonElement).style.opacity = showExtrap ? '1' : '0.45'; requestDraw(); }
-  else if(act==='extrap-labelmode'){
-    extrapLabelMode = extrapLabelMode==='ratio'? 'cents' : extrapLabelMode==='cents'? 'coords' : extrapLabelMode==='coords'? 'ratio+coords' : extrapLabelMode==='ratio+coords'? 'fullratio' : 'ratio';
-    (b as HTMLButtonElement).textContent = extrapLabelMode==='ratio'? 'XR' : extrapLabelMode==='cents'? 'XC' : extrapLabelMode==='coords'? 'XG' : extrapLabelMode==='ratio+coords'? 'XR+' : 'XF';
-    requestDraw();
-  }
-  else if(act==='ed-steps'){ edLabelSteps = !edLabelSteps; (b as HTMLButtonElement).style.opacity = edLabelSteps? '1':'0.45'; requestDraw(); }
+  // removed extrap-labelmode & ed-steps buttons
   });
   // Delegate clicks from zoom stack
   parent.addEventListener('click', e=>{
@@ -196,9 +196,50 @@ export function mountLattice(canvas: HTMLCanvasElement){
     else if(act==='zoom-out'){ zoom = Math.max(0.4, zoom / 1.25); requestDraw(); }
   });
   ui.addEventListener('change', e=>{
-    const inp = (e.target as HTMLElement).closest('input[data-act="offset"]') as HTMLInputElement | null;
-  if(inp){ offsetText = inp.value.trim() || '0'; parseOffset(); requestDraw(); }
+    const target = e.target as HTMLElement;
+    const inp = target.closest('input[data-act="offset"]') as HTMLInputElement | null;
+    if(inp){ offsetText = inp.value.trim() || '0'; parseOffset(); requestDraw(); return; }
+    const sel = target.closest('select[data-act="label-select"]') as HTMLSelectElement | null;
+    if(sel){ applyLabelSelection(sel.value); requestDraw(); }
   });
+
+  function applyLabelSelection(val: string){
+    if(inputMode==='equal-division'){
+      if(val==='ed-steps'){ edLabelSteps = true; extrapLabelMode='cents'; }
+      else { edLabelSteps = false; if(val==='ed-cents') extrapLabelMode='cents'; else if(val==='ed-coords') extrapLabelMode='coords'; else if(val==='ed-cents+coords') extrapLabelMode='ratio+coords'; }
+      labelMode = (val==='ed-cents'||val==='ed-cents+coords')? 'cents':'ratio';
+    } else {
+      edLabelSteps = false;
+      if(val==='ratio' || val==='cents'){ labelMode = val as any; extrapLabelMode = val as any; }
+      else { // extended extrap labels
+        extrapLabelMode = val as any;
+        labelMode = (val==='cents' || val==='coords')? 'cents':'ratio';
+      }
+    }
+  }
+
+  function updateLabelDropdown(effectiveHasG2:boolean){
+    const sel = ui.querySelector<HTMLSelectElement>('select[data-act="label-select"]'); if(!sel) return;
+    let opts: {v:string; t:string;}[] = [];
+    if(inputMode==='equal-division'){
+      opts = [
+        {v:'ed-cents', t:'Cents'},
+        {v:'ed-steps', t:'Steps'},
+        {v:'ed-coords', t:'Coords'},
+        {v:'ed-cents+coords', t:'Cents+Coords'}
+      ];
+    } else if(effectiveHasG2 && showExtrap){
+      opts = [ {v:'ratio', t:'Ratio'}, {v:'cents', t:'Cents'}, {v:'coords', t:'Coords'}, {v:'ratio+coords', t:'Ratio+Coords'}, {v:'fullratio', t:'Full Ratio'} ];
+    } else {
+      opts = [ {v:'ratio', t:'Ratio'}, {v:'cents', t:'Cents'} ];
+    }
+    const current = sel.value;
+    sel.innerHTML = opts.map(o=> `<option value="${o.v}">${o.t}</option>`).join('');
+    // choose best match or default
+    const preferred = current && opts.some(o=> o.v===current) ? current : opts[0].v;
+    sel.value = preferred;
+    applyLabelSelection(preferred);
+  }
 
   function resize(){
     const rect = parent.getBoundingClientRect();
@@ -312,7 +353,8 @@ export function mountLattice(canvas: HTMLCanvasElement){
       effectiveHasG2 = false; // treat as single linear sequence
       effectiveSingleGen = 'ed';
     }
-  if(effectiveHasG2){
+    if(effectiveHasG2){
+      updateLabelDropdown(true);
       const pairMode = (gPrefixes.length > 2);
       const usePairSelection = inputMode==='pair-gen' || (pairMode && inputMode==='auto');
   if(showExtrap && coll){
@@ -409,6 +451,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
         }
       }
   } else if(inputMode==='equal-division') {
+      updateLabelDropdown(false);
       // Independent equal-division lattice (can exist without external collection)
       const period = 1200; // fixed octave period
   const rootFreq = coll? (coll.tones.find(t=> t.id==='0') || coll.tones[0]).freqHz : 440;
@@ -459,6 +502,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
         }
       }
   } else {
+      updateLabelDropdown(false);
       // Single generator mapped lattice
       const targetGen = (inputMode==='single-gen') ? inputSingleGen : 'g1';
       const genTonesArr = tones.filter(t=> t.id==='0' || t.id.startsWith(targetGen+'-'));
