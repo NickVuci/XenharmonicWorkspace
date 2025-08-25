@@ -119,6 +119,12 @@ export function mountLattice(canvas: HTMLCanvasElement){
     requestDraw();
   }
   window.addEventListener('resize', resize, { passive:true });
+  // Resize when parent layout changes (e.g., sibling panels removed) – window resize won't fire
+  let ro: ResizeObserver | null = null;
+  if((window as any).ResizeObserver){
+    ro = new ResizeObserver(()=>{ requestDraw(); resize(); });
+    try { ro.observe(parent); } catch {}
+  }
 
   function deriveCoords(t: Tone){
     const parts = t.id.split('-');
@@ -130,7 +136,13 @@ export function mountLattice(canvas: HTMLCanvasElement){
     return { gx: 0, gy: 0 };
   }
 
-  let raf = 0; function requestDraw(){ cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); }
+  let raf = 0; let pendingDraw = false; let lastCellUsed = 0;
+  function requestDraw(){
+    if(pendingDraw) return; // avoid stacking
+    pendingDraw = true;
+    raf = requestAnimationFrame(()=>{ pendingDraw=false; draw(); });
+  }
+  function flushDraw(){ if(pendingDraw){ cancelAnimationFrame(raf); pendingDraw=false; draw(); } }
 
   function draw(){
   const ctx = canvas.getContext('2d')!;
@@ -161,6 +173,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
 
     const cx = canvas.width/2; const cy = canvas.height/2;
   const cell = BASE_CELL * dpr * zoom; // base cell size
+  lastCellUsed = cell;
   const geom = getGeometry(mode);
   geom.drawGrid(ctx, cx, cy, canvas.width, canvas.height, cell);
 
@@ -360,14 +373,14 @@ export function mountLattice(canvas: HTMLCanvasElement){
   const handleTriadPointerDown = (e: PointerEvent)=>{
     if(e.button!==0) return;
     if(mode!==GeometryMode.Triangular){ return; }
+    // Ensure nodes & lastCellUsed reflect current zoom/size before picking
+    flushDraw();
     const rect = canvas.getBoundingClientRect();
     const x = (e.clientX - rect.left) * dpr;
     const y = (e.clientY - rect.top) * dpr;
-    const cell = BASE_CELL * dpr * zoom;
-    const cx = canvas.width/2; const cy = canvas.height/2;
-    const ids = detectTriad({ mode, nodes, x, y, cx, cy, cell, geometry: getGeometry(mode) });
+    const cxNow = canvas.width/2; const cyNow = canvas.height/2;
+    const ids = detectTriad({ mode, nodes, x, y, cx: cxNow, cy: cyNow, cell: lastCellUsed, geometry: getGeometry(mode) });
     if(ids){
-      // Prevent single-note controller from also triggering
       e.stopImmediatePropagation();
       triadActive = ids;
       for(const id of ids){ const n = nodes.find(nn=> nn.tone.id===id); if(n){ emit('tone/select',{id}); emit('tone/noteOn',{id, freqHz:n.tone.freqHz}); } }
@@ -393,5 +406,5 @@ export function mountLattice(canvas: HTMLCanvasElement){
   const offOn = on('tone/noteOn', ({ id })=>{ active.add(id); requestDraw(); });
   const offOff = on('tone/noteOff', ({ id })=>{ active.delete(id); requestDraw(); });
   resize(); requestDraw();
-  return ()=>{ offScale(); offSel(); offOn(); offOff(); cancelAnimationFrame(raf); window.removeEventListener('resize', resize); uiHandles.destroy(); canvas.removeEventListener('pointerdown', handleTriadPointerDown, true); window.removeEventListener('pointerup', handleTriadPointerUp); canvas.removeEventListener('pointerleave', handleTriadLeave); detachPointer(); };
+  return ()=>{ offScale(); offSel(); offOn(); offOff(); cancelAnimationFrame(raf); if(ro) try { ro.disconnect(); } catch {}; window.removeEventListener('resize', resize); uiHandles.destroy(); canvas.removeEventListener('pointerdown', handleTriadPointerDown, true); window.removeEventListener('pointerup', handleTriadPointerUp); canvas.removeEventListener('pointerleave', handleTriadLeave); detachPointer(); };
 }
