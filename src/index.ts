@@ -195,7 +195,8 @@ function commitPeriod(){ rebuild(); }
 function commitGenerator(){ rebuild(); }
 function refreshSliderBindings(){
   const bindings = [
-  { input: generatorInput, slider: generatorSlider, onCommit: ()=> commitGenerator(), commitWhileTyping:false },
+  // Enable live (debounced) commits while typing primary generator so lattice labels update in real time
+  { input: generatorInput, slider: generatorSlider, onCommit: ()=> commitGenerator(), commitWhileTyping:true },
   ];
   if(generator2Wrap.style.display !== 'none'){
   bindings.push({ input: generator2Input, slider: generator2Slider, onCommit: ()=> rebuild(), commitWhileTyping:false });

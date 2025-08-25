@@ -17,13 +17,13 @@ export interface DrawInputs {
   mode: GeometryMode;
   geometry: GeometryBackend;
   coll: ToneCollection | null;
-  inputMode: string; // 'auto' | 'single-gen' | 'pair-gen' | 'equal-division'
+  inputMode: string; // 'generator' | 'equal-division'
   showExtrap: boolean;
   extrapLabelMode: string; // 'ratio' | 'cents' | 'coords' | 'steps'
   edLabelSteps: boolean;
   labelMode: 'ratio' | 'cents';
   axisX: string; axisY: string;
-  inputSingleGen: string; inputPairX: string; inputPairY: string; inputEdDivisions: number; inputEdHorizStep: number; offsetSteps: number;
+  inputSingleGen: string; inputPairX: string; inputPairY: string; inputEdDivisions: number; inputEdXStep: number; inputEdYStep: number; offsetSteps: number;
   roots: Record<string, number> | null; multi: boolean; prepared: ReturnType<typeof prepareToneData>;
   active: Set<string>;
 }
@@ -31,7 +31,7 @@ export interface DrawInputs {
 export interface DrawResult { nodes: LatticeNode[]; }
 
 export function drawPipeline(di: DrawInputs): DrawResult {
-  const { ctx, canvas, dpr, zoom, mode, geometry, coll, showExtrap, extrapLabelMode, edLabelSteps, labelMode, axisX, axisY, inputMode, inputSingleGen, inputPairX, inputPairY, inputEdDivisions, inputEdHorizStep, offsetSteps, roots, multi, prepared, active } = di;
+  const { ctx, canvas, dpr, zoom, mode, geometry, coll, showExtrap, extrapLabelMode, edLabelSteps, labelMode, axisX, axisY, inputMode, inputSingleGen, inputPairX, inputPairY, inputEdDivisions, inputEdXStep, inputEdYStep, offsetSteps, roots, multi, prepared, active } = di;
   const nodes: LatticeNode[] = [];
   const cx = canvas.width/2; const cy = canvas.height/2;
   const cell = BASE_CELL * dpr * zoom;
@@ -54,7 +54,7 @@ export function drawPipeline(di: DrawInputs): DrawResult {
   if(inputMode==='equal-division'){
     const Nx = Math.ceil(canvas.width / (2*cell)) + 2; const Ny = Math.ceil(canvas.height / (2*cell)) + 2;
     const rUni = rBase;
-    const edNodes = buildEqualDivision({ coll, divisions: inputEdDivisions, horizStep: inputEdHorizStep, offsetSteps, Nx, Ny, rootFreq: coll? (coll.tones.find(t=> t.id==='0')||coll.tones[0]).freqHz : 440 });
+  const edNodes = buildEqualDivision({ coll, divisions: inputEdDivisions, xStep: inputEdXStep, yStep: inputEdYStep, Nx, Ny, rootFreq: coll? (coll.tones.find(t=> t.id==='0')||coll.tones[0]).freqHz : 440 });
     for(const n of edNodes){
       const { xUnits, yUnits } = geometry.project(n.gx, n.gy);
       const x = cx + xUnits*cell; const y = cy - yUnits*cell;
@@ -63,7 +63,7 @@ export function drawPipeline(di: DrawInputs): DrawResult {
       if(cell>LABEL_CELL_THRESHOLD){ const text = formatEdLabel(extrapLabelMode as any, { posCents:n.posCents, gx:n.gx, gy:n.gy, wrappedIndex:n.wrappedIndex }, edLabelSteps); drawLabel(ctx,{ x, y: y-(rUni+6), text, color:'#e5f3ff', baseline:'middle'}); }
       pushNode(x,y,rUni+2,n.tone,n.gx,n.gy);
     }
-  } else if(hasG2){
+  } else if(hasG2 && axisY!=='offset'){
     const pairMode = !!(prepared && prepared.generatorPrefixes.length > 2);
     const usePairSelection = inputMode==='pair-gen' || (pairMode && inputMode==='auto');
     if(coll){
@@ -89,19 +89,55 @@ export function drawPipeline(di: DrawInputs): DrawResult {
         }
       }
     }
-  } else { // single generator lattice
+  } else { // single generator lattice replication when extrapolate enabled
     if(coll && prepared){
-      const targetGen = (inputMode==='single-gen') ? inputSingleGen : 'g1';
+      const targetGen = inputSingleGen || 'g1';
+      const per = prepared.perGenerator.get(targetGen) || new Map<number,Tone>();
+      const unison = coll.tones.find(t=> t.id==='0');
+      const relSteps = Array.from(per.keys()).sort((a,b)=> a-b);
       const Nx = Math.ceil(canvas.width / (2*cell)) + 2; const Ny = Math.ceil(canvas.height / (2*cell)) + 2;
-      const built = buildSingleGen({ targetGen, prepared, coll, offsetSteps, Nx, Ny });
-      for(const b of built){
-        const { xUnits, yUnits } = geometry.project(b.gx, b.gy); const x = cx + xUnits*cell; const y = cy - yUnits*cell;
-        if(x < -rBase || x > canvas.width + rBase || y < -rBase || y > canvas.height + rBase) continue;
-        const isUnison = b.tone.id==='0';
-        if(isUnison){ drawUnisonDot(ctx,{x,y,r:rBase}); }
-        else { ctx.beginPath(); ctx.arc(x,y,rBase,0,Math.PI*2); ctx.fillStyle='#7aa2ff'; ctx.fill(); ctx.strokeStyle='#17202e'; ctx.lineWidth=1.1; ctx.stroke(); }
-        if(cell>LABEL_CELL_THRESHOLD){ drawLabel(ctx,{ x, y: y-(rBase+6), text: labelFor(b.tone), color:'#d4e6ff', baseline:'middle'}); }
-        pushNode(x,y,rBase+2,b.tone,b.gx,b.gy);
+      if(showExtrap){
+        for(let gy=-Ny; gy<=Ny; gy++){
+          const shift = offsetSteps * gy;
+            if(unison){
+              const gx = -shift;
+              const { xUnits, yUnits } = geometry.project(gx, gy);
+              const x = cx + xUnits*cell; const y = cy - yUnits*cell;
+              if(!(x < -rBase || x > canvas.width + rBase || y < -rBase || y > canvas.height + rBase)){
+                drawUnisonDot(ctx,{x,y,r:rBase});
+                if(cell>LABEL_CELL_THRESHOLD){ drawLabel(ctx,{ x, y: y-(rBase+6), text: labelFor(unison), color:'#d4e6ff', baseline:'middle'}); }
+                pushNode(x,y,rBase+2,unison,gx,gy);
+              }
+            }
+            for(const step of relSteps){
+              const tone = per.get(step)!;
+              const gx = step - shift;
+              const { xUnits, yUnits } = geometry.project(gx, gy);
+              const x = cx + xUnits*cell; const y = cy - yUnits*cell;
+              if(x < -rBase || x > canvas.width + rBase || y < -rBase || y > canvas.height + rBase) continue;
+              if(tone.id==='0') continue;
+              ctx.beginPath(); ctx.arc(x,y,rBase,0,Math.PI*2); ctx.fillStyle='#7aa2ff'; ctx.fill(); ctx.strokeStyle='#17202e'; ctx.lineWidth=1.1; ctx.stroke();
+              if(cell>LABEL_CELL_THRESHOLD){ drawLabel(ctx,{ x, y: y-(rBase+6), text: labelFor(tone), color:'#d4e6ff', baseline:'middle'}); }
+              pushNode(x,y,rBase+2,tone,gx,gy);
+            }
+        }
+      } else {
+        if(unison){
+          const { xUnits, yUnits } = geometry.project(0, 0);
+          const x = cx + xUnits*cell; const y = cy - yUnits*cell;
+          drawUnisonDot(ctx,{x,y,r:rBase});
+          if(cell>LABEL_CELL_THRESHOLD){ drawLabel(ctx,{ x, y: y-(rBase+6), text: labelFor(unison), color:'#d4e6ff', baseline:'middle'}); }
+          pushNode(x,y,rBase+2,unison,0,0);
+        }
+        for(const step of relSteps){
+          const tone = per.get(step)!; if(tone.id==='0') continue;
+          const { xUnits, yUnits } = geometry.project(step, 0);
+          const x = cx + xUnits*cell; const y = cy - yUnits*cell;
+          if(x < -rBase || x > canvas.width + rBase || y < -rBase || y > canvas.height + rBase) continue;
+          ctx.beginPath(); ctx.arc(x,y,rBase,0,Math.PI*2); ctx.fillStyle='#7aa2ff'; ctx.fill(); ctx.strokeStyle='#17202e'; ctx.lineWidth=1.1; ctx.stroke();
+          if(cell>LABEL_CELL_THRESHOLD){ drawLabel(ctx,{ x, y: y-(rBase+6), text: labelFor(tone), color:'#d4e6ff', baseline:'middle'}); }
+          pushNode(x,y,rBase+2,tone,step,0);
+        }
       }
     }
   }

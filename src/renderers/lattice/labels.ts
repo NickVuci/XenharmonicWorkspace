@@ -3,7 +3,7 @@ import { computeLabel } from '../shared';
 import type { LabelSelection } from './constants';
 
 export interface LabelContextBase {
-  inputMode: string; // 'auto' | 'single-gen' | 'pair-gen' | 'equal-division'
+  inputMode: string; // 'generator' | 'equal-division'
   hasG2: boolean;
   showExtrap: boolean;
 }
@@ -35,10 +35,7 @@ const BASE_OPTIONS: { value: LabelSelection; title: string }[] = [
 
 export function availableLabelOptions(ctx: LabelContextBase): { value: LabelSelection; title: string }[] {
   if(ctx.inputMode === 'equal-division') return ED_OPTIONS;
-  // Remove 'steps' when extrapolated grid is shown for multi-gen (since extrap labels already expose coords)
-  if(ctx.showExtrap && ctx.hasG2){
-    return BASE_OPTIONS.filter(o=> o.value !== 'steps');
-  }
+  if(ctx.showExtrap && ctx.hasG2){ return BASE_OPTIONS.filter(o=> o.value !== 'steps'); }
   return BASE_OPTIONS;
 }
 

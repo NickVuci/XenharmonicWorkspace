@@ -3,7 +3,8 @@
 
 export enum GeometryMode { Square = 'square', Triangular = 'triangular' }
 
-export type InputMode = 'auto' | 'single-gen' | 'pair-gen' | 'equal-division';
+// Simplified input modes: 'generator' (any generator lattice) or 'equal-division'.
+export type InputMode = 'generator' | 'equal-division';
 
 // Label selection union mirrors current dropdown possible values.
 export type LabelSelection =

@@ -31,13 +31,16 @@ export function prepareToneData(coll: ToneCollection | null): PreparedToneData |
   if(!coll) return null;
   const meta: any = (coll as any).__genMeta;
   const rootsMeta: Record<string, number> = meta?.roots || {};
+  const intervalsMeta: Record<string, { cents:number }> = meta?.intervals || {};
   // Build a stable signature that changes when root rotations change even if first/last tone ids stay the same.
   const rootsSig = Object.keys(rootsMeta).sort().map(k=> k+':'+rootsMeta[k]).join(',');
+  const intervalsSig = Object.keys(intervalsMeta).sort().map(k=> k+':'+intervalsMeta[k].cents.toFixed(5)).join(',');
   const sig = [
     coll.tones.length,
     (coll.tones[0]?.id||''),
     (coll.tones[coll.tones.length-1]?.id||''),
-    rootsSig
+  rootsSig,
+  intervalsSig
   ].join('|');
   if(lastPrepared && sig === lastSig){ return lastPrepared; }
   const roots = getRootsMeta(coll);
@@ -149,11 +152,11 @@ export function buildSingleGen(args:{
 // Build equal-division lattice
 export function buildEqualDivision(args:{
   coll: ToneCollection | null;
-  divisions: number; horizStep: number; offsetSteps: number;
+  divisions: number; xStep: number; yStep: number;
   Nx:number; Ny:number; rootFreq:number;
 }): EdNode[] {
-  const { coll, divisions, horizStep, offsetSteps, Nx, Ny, rootFreq } = args;
-  const key = [divisions, horizStep, offsetSteps, Nx, Ny, Math.round(rootFreq)].join('|');
+  const { coll, divisions, xStep, yStep, Nx, Ny, rootFreq } = args;
+  const key = [divisions, xStep, yStep, Nx, Ny, Math.round(rootFreq)].join('|');
   if(edCacheKey===key) return edCacheNodes;
   const base = getEdBaseTones(rootFreq, divisions);
   const stepCents = 1200 / divisions;
@@ -161,8 +164,8 @@ export function buildEqualDivision(args:{
   const out: EdNode[] = [];
   for(let gy=-Ny; gy<=Ny; gy++){
     for(let gx=-Nx; gx<=Nx; gx++){
-      const gxh = gx*horizStep + gy*offsetSteps;
-      const totalSteps = gxh + gy;
+  // linear combination mapping: gx * xStep + gy * yStep
+  const totalSteps = gx * xStep + gy * yStep;
       const posWrapped = ((totalSteps % divisions)+divisions)%divisions;
       const posCents = posWrapped * stepCents;
       const tone = map.get(posWrapped) || base[0];

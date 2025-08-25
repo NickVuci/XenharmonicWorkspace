@@ -14,11 +14,13 @@ function computeGeneratorSignature(coll: ToneCollection | null){
   if(!coll) return 'none';
   const meta: any = (coll as any).__genMeta;
   const roots: Record<string, number> = meta?.roots || {};
+  const intervals: Record<string, { cents:number }> = meta?.intervals || {};
   const prefixes = new Set<string>();
   for(const t of coll.tones){ const p = t.id.split('-')[0]; if(/^g\d+$/.test(p)) prefixes.add(p); }
   const ordered = Array.from(prefixes).sort((a,b)=> parseInt(a.slice(1),10)-parseInt(b.slice(1),10));
   const rootsPart = ordered.map(p=> p+':'+(roots[p]??0)).join(';');
-  return ordered.join(',') + '|' + rootsPart;
+  const ivPart = ordered.map(p=> p+':' + (intervals[p]? intervals[p].cents.toFixed(5):'')).join(';');
+  return ordered.join(',') + '|' + rootsPart + '|' + ivPart;
 }
 
 interface NodeGeom { x:number; y:number; r:number; tone: Tone; gx?:number; gy?:number; }
@@ -41,34 +43,33 @@ export function mountLattice(canvas: HTMLCanvasElement){
   let showExtrap = true;
   let extrapLabelMode: 'ratio' | 'cents' | 'coords' | 'steps' = 'ratio';
   let edLabelSteps = false; let showGenSteps = false;
-  let inputMode: InputMode = 'auto';
-  let inputSingleGen = 'g1';
-  let inputPairX = 'g1'; let inputPairY = 'g2';
-  let inputEdDivisions = 12; let inputEdHorizStep = 1;
+  let inputMode: InputMode = 'generator';
+  let axisXSel = 'g1'; let axisYSel = 'g2';
+  let yOffsetValue = 0; // active only if axisYSel==='offset'
+  let inputEdDivisions = 12; let inputEdXStep = 1; let inputEdYStep = 1;
 
   const parent = canvas.parentElement || document.body;
   const uiHandles = createLatticeUI(parent, {
     mode,
     inputMode,
-    inputSingleGen,
-    inputPairX,
-    inputPairY,
-    inputEdDivisions,
-    inputEdHorizStep,
+  axisX: axisXSel,
+  axisY: axisYSel,
+  yOffset: yOffsetValue,
+  yOffsetEnabled: axisYSel==='offset',
+  inputEdDivisions,
+  inputEdXStep,
+  inputEdYStep,
     showExtrap,
-    labelSelection: 'ratio',
-    offsetSteps,
+    labelSelection: 'ratio'
   }, {
     onZoom: dir=>{ if(dir==='in') zoom = Math.min(ZOOM_MAX, zoom*ZOOM_STEP); else zoom = Math.max(ZOOM_MIN, zoom/ZOOM_STEP); requestDraw(); },
     onToggleGeometry: ()=>{ mode = mode===GeometryMode.Square? GeometryMode.Triangular : GeometryMode.Square; uiHandles.setGeometryMode(mode); requestDraw(); },
     onToggleExtrap: ()=>{ showExtrap = !showExtrap; uiHandles.setExtrapActive(showExtrap); requestDraw(); },
-    onOffsetChange: v=>{ offsetText=String(v); parseOffset(); requestDraw(); },
     onLabelSelection: v=>{ applyLabelSelection(v); requestDraw(); },
     onInputModeChange: m=>{ inputMode = m; requestDraw(); },
-    onSingleGenChange: g=>{ inputSingleGen=g; requestDraw(); },
-    onPairChange: (x,y)=>{ inputPairX=x; inputPairY=y; requestDraw(); },
-    onEqualDivChange: (div,hs)=>{ if(isFinite(div)&&div>=ED_DIV_MIN){ inputEdDivisions=Math.min(Math.max(ED_DIV_MIN,div),ED_DIV_MAX); } if(isFinite(hs)&&hs>=ED_HSTEP_MIN){ inputEdHorizStep=Math.min(Math.max(ED_HSTEP_MIN,hs), Math.max(ED_HSTEP_MIN,inputEdDivisions-1)); } requestDraw(); },
-    onAxesChange: (ax,ay)=>{ axisX=ax; axisY=ay; requestDraw(); }
+  onAxisChange: (ax,ay)=>{ axisXSel=ax; axisYSel=ay; requestDraw(); },
+  onYOffsetChange: v=>{ yOffsetValue = Math.max(OFFSET_MIN, Math.min(OFFSET_MAX, v)); requestDraw(); },
+  onEqualDivChange: (div,xs,ys)=>{ if(isFinite(div)&&div>=ED_DIV_MIN){ inputEdDivisions=Math.min(Math.max(ED_DIV_MIN,div),ED_DIV_MAX); } if(isFinite(xs)&&xs>=ED_HSTEP_MIN){ inputEdXStep=Math.min(Math.max(ED_HSTEP_MIN,xs), Math.max(ED_HSTEP_MIN,inputEdDivisions-1)); } if(isFinite(ys)&&ys>=ED_HSTEP_MIN){ inputEdYStep=Math.min(Math.max(ED_HSTEP_MIN,ys), Math.max(ED_HSTEP_MIN,inputEdDivisions-1)); } requestDraw(); }
   });
 
   function parseOffset(){ const v = parseInt(offsetText,10); offsetSteps = isFinite(v)? v : 0; if(offsetSteps<OFFSET_MIN) offsetSteps=OFFSET_MIN; if(offsetSteps>OFFSET_MAX) offsetSteps=OFFSET_MAX; }
@@ -110,19 +111,19 @@ export function mountLattice(canvas: HTMLCanvasElement){
     if(!coll && inputMode!== 'equal-division') { ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0,0,canvas.width,canvas.height); ctx.fillStyle='#0d1428'; ctx.fillRect(0,0,canvas.width,canvas.height); return; }
     const prepared = prepareToneData(coll);
     const hasG2 = prepared? prepared.hasG2 : false;
-    uiHandles.setOffsetVisible(!hasG2);
-    if(!hasG2) parseOffset();
-    const gPrefixes = prepared? prepared.generatorPrefixes : [];
-    uiHandles.updateAxisSelectors(gPrefixes, axisX, axisY);
-    uiHandles.updateInputPanel(gPrefixes, { mode, inputMode, inputSingleGen, inputPairX, inputPairY, inputEdDivisions, inputEdHorizStep, showExtrap, labelSelection:'ratio', offsetSteps });
-    refreshLabelDropdown(hasG2);
+  const gPrefixes = prepared? prepared.generatorPrefixes : [];
+  // Ensure Y axis uses 'offset' by default when only one real generator
+  if(gPrefixes.length<=1 && axisYSel!=='offset') axisYSel = 'offset';
+  uiHandles.updatePanel(['offset', ...gPrefixes], { mode, inputMode, axisX: axisXSel, axisY: axisYSel, yOffset: yOffsetValue, yOffsetEnabled: axisYSel==='offset', inputEdDivisions, inputEdXStep, inputEdYStep, showExtrap, labelSelection:'ratio' });
+  // Treat as single-generator view if Y axis is 'offset' even if additional generators exist
+  const effHasG2Local = hasG2 && axisYSel!=='offset';
+  refreshLabelDropdown(effHasG2Local);
     // Structural key computation
     const collSig = coll ? (coll.tones.length+':' + (coll.tones[0]?.id||'') + ':' + (coll.tones[coll.tones.length-1]?.id||'')) : 'none';
     const genSig = computeGeneratorSignature(coll);
-    const effectiveHasG2 = (inputMode==='pair-gen') || (hasG2 && inputMode!=='single-gen' && inputMode!=='equal-division');
-    const pairGX = axisX; const pairGY = axisY;
-    // Structural key excludes label-only modes so label changes trigger redraw only
-    const structuralKey = [collSig, genSig, inputMode, effectiveHasG2?'g2':'g1', pairGX, pairGY, axisX, axisY, showExtrap?'ex1':'ex0', inputSingleGen, inputPairX, inputPairY, inputEdDivisions, inputEdHorizStep, offsetSteps].join('|');
+  const effectiveHasG2 = inputMode==='generator' && hasG2 && axisYSel!=='offset'; // freeze single-gen layout when offset mode active
+  const pairGX = axisXSel; const pairGY = axisYSel;
+  const structuralKey = [collSig, genSig, inputMode, effectiveHasG2?'g2':'g1', pairGX, pairGY, showExtrap?'ex1':'ex0', inputEdDivisions, inputEdXStep, inputEdYStep, axisYSel==='offset'? ('yoff'+yOffsetValue):'yoff0'].join('|');
     const structuralChanged = structuralKey !== prevStructuralKey;
     if(structuralChanged){ prevStructuralKey = structuralKey; rebuildCount++; layoutVersion++; }
     else if(zoom!==prevZoom){ layoutVersion++; }
@@ -130,7 +131,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
     if(!structuralChanged) redrawCount++;
     if((window as any).__debugLattice){ console.log('[lattice]', structuralChanged?'rebuild':'redraw', { rebuildCount, redrawCount }); }
     const roots = prepared? prepared.roots : ({} as any); const multi = prepared? prepared.multi : false;
-    const { nodes: builtNodes } = drawPipeline({ ctx, canvas, dpr, zoom, mode, geometry:getGeometry(mode), coll, inputMode, showExtrap, extrapLabelMode, edLabelSteps, labelMode, axisX, axisY, inputSingleGen, inputPairX, inputPairY, inputEdDivisions, inputEdHorizStep, offsetSteps, roots, multi, prepared, active });
+  const { nodes: builtNodes } = drawPipeline({ ctx, canvas, dpr, zoom, mode, geometry:getGeometry(mode), coll, inputMode, showExtrap, extrapLabelMode, edLabelSteps, labelMode, axisX: axisXSel, axisY: axisYSel, inputSingleGen: axisXSel, inputPairX: axisXSel, inputPairY: axisYSel, inputEdDivisions, inputEdXStep, inputEdYStep, offsetSteps: axisYSel==='offset'? yOffsetValue:0, roots, multi, prepared, active });
     nodes = builtNodes;
     lastCellUsed = BASE_CELL * dpr * zoom;
     nodesLayoutVersion = layoutVersion;
