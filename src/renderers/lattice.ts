@@ -35,11 +35,44 @@ export function mountLattice(canvas: HTMLCanvasElement){
   // Structural tracking
   let prevStructuralKey = '';
   let rebuildCount = 0; let redrawCount = 0;
-  try { (window as any).__latticeDebug = { get rebuilds(){ return rebuildCount; }, get redraws(){ return redrawCount; } }; } catch {}
+  // Debug control flags (local, surfaced via window.__latticeDebug)
+  let debugEnabled = false;
+  let debugForceRoundtrip = false;
+  try {
+    (window as any).__latticeDebug = {
+      get rebuilds(){ return rebuildCount; },
+      get redraws(){ return redrawCount; },
+      roundtripThreshold: 0.05,
+      lastRoundtrip: null,
+      get enabled(){ return debugEnabled; },
+      set enabled(v:boolean){ debugEnabled = !!v; if(debugEnabled) requestDraw(); },
+      get force(){ return debugForceRoundtrip; },
+      set force(v:boolean){ debugForceRoundtrip = !!v; if(v) requestDraw(); },
+      roundtrip: ()=> { debugForceRoundtrip = true; requestDraw(); },
+      sample: ()=> { debugForceRoundtrip = true; requestDraw(); },
+      // Manual pick test: supply clientX, clientY (window coords). Logs internal mapping + nearest node.
+      testPick(clientX:number, clientY:number){
+        if(!canvas) return;
+        const rect = canvas.getBoundingClientRect();
+        const xPx = (clientX - rect.left) * dpr;
+        const yPx = (clientY - rect.top) * dpr;
+        const cell = BASE_CELL * dpr * zoom;
+        const cxNow = canvas.width/2; const cyNow = canvas.height/2;
+        const geom = getGeometry(mode);
+        const xUnits = (xPx - cxNow) / cell;
+        const yUnits = (cyNow - yPx) / cell;
+        const inv = geom.inverse(xUnits, yUnits);
+        const gxRound = Math.round(inv.gx); const gyRound = Math.round(inv.gy);
+        let best:any=null; let bestDist2=Infinity;
+        for(const n of nodes){ if(n.gx===gxRound && n.gy===gyRound){ const dx=xPx-n.x; const dy=yPx-n.y; const d2=dx*dx+dy*dy; if(d2<bestDist2){ best=n; bestDist2=d2; } } }
+        console.log('[lattice debug] testPick', { clientX, clientY, dpr, storedDpr: window.devicePixelRatio, xPx, yPx, xUnits, yUnits, inv, gxRound, gyRound, bestNode: best? { gx:best.gx, gy:best.gy, id:best.tone.id, nPx:{ x:best.x, y:best.y } }: null, distPx: best? Math.sqrt(bestDist2): null });
+        if(best){ debugLastPick = { x:xPx, y:yPx, nodeX: best.x, nodeY: best.y, gx: best.gx, gy: best.gy }; requestDraw(); }
+      }
+    };
+  } catch {}
   // Label / mode state
   let labelMode: 'ratio' | 'cents' = 'ratio';
   let axisX = 'g1'; let axisY = 'g2';
-  let offsetText = '0'; let offsetSteps = 0;
   let showExtrap = true;
   let extrapLabelMode: 'ratio' | 'cents' | 'coords' | 'steps' = 'ratio';
   let edLabelSteps = false; let showGenSteps = false;
@@ -72,8 +105,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
   onEqualDivChange: (div,xs,ys)=>{ if(isFinite(div)&&div>=ED_DIV_MIN){ inputEdDivisions=Math.min(Math.max(ED_DIV_MIN,div),ED_DIV_MAX); } if(isFinite(xs)&&xs>=ED_HSTEP_MIN){ inputEdXStep=Math.min(Math.max(ED_HSTEP_MIN,xs), Math.max(ED_HSTEP_MIN,inputEdDivisions-1)); } if(isFinite(ys)&&ys>=ED_HSTEP_MIN){ inputEdYStep=Math.min(Math.max(ED_HSTEP_MIN,ys), Math.max(ED_HSTEP_MIN,inputEdDivisions-1)); } requestDraw(); }
   });
 
-  function parseOffset(){ const v = parseInt(offsetText,10); offsetSteps = isFinite(v)? v : 0; if(offsetSteps<OFFSET_MIN) offsetSteps=OFFSET_MIN; if(offsetSteps>OFFSET_MAX) offsetSteps=OFFSET_MAX; }
-  parseOffset();
+  // (Legacy offsetText parsing removed; yOffsetValue directly managed by UI now.)
 
   function applyLabelSelection(val: LabelSelection){
     const derived = deriveLabelState(val, inputMode);
@@ -104,6 +136,43 @@ export function mountLattice(canvas: HTMLCanvasElement){
   let ro: ResizeObserver | null = null; if((window as any).ResizeObserver){ ro = new ResizeObserver(()=>{ resize(); }); try { ro.observe(parent); } catch {} }
   // Perf & layout tracking
   let layoutVersion = 0; let nodesLayoutVersion = 0; let prevZoom = zoom; const frameTimes:number[] = []; let baselineLogged=false;
+  // Debug probe state
+  let debugLastPick: { x:number; y:number; nodeX?:number; nodeY?:number; gx?:number; gy?:number } | null = null;
+  function debugRoundtripCheck(ctx: CanvasRenderingContext2D, cell:number){
+    if(!debugEnabled){ debugForceRoundtrip = false; return; }
+    const geom = getGeometry(mode);
+    const cx0 = canvas.width/2; const cy0 = canvas.height/2;
+    let maxErr = 0; let worst: any = null; let sample = 0;
+    for(const n of nodes){
+      if(n.gx===undefined || n.gy===undefined) continue;
+      const xUnits = (n.x - cx0)/cell; const yUnits = (cy0 - n.y)/cell;
+      const inv = (geom as any).inverse ? (geom as any).inverse(xUnits, yUnits) : { gx:n.gx, gy:n.gy };
+      const err = Math.hypot(inv.gx - (n.gx||0), inv.gy - (n.gy||0));
+      if(err>maxErr){ maxErr=err; worst={ id:n.tone.id, gx:n.gx, gy:n.gy, inv, err, xUnits, yUnits }; }
+      if(++sample>400) break;
+    }
+    const dbg = (window as any).__latticeDebug;
+    if(dbg){ dbg.lastRoundtrip = { maxErr, worst, sampled: sample, mode, zoom }; }
+    const threshold = dbg?.roundtripThreshold ?? 0.05;
+    if(debugForceRoundtrip || maxErr > threshold){
+      try {
+        const dpiMismatch = (window.devicePixelRatio||1) !== dpr;
+        console.log('[lattice debug] roundtrip', { maxErr: +maxErr.toFixed(4), worst, threshold, sampled: sample, mode, zoom, dpiMismatch });
+      } catch{}
+    }
+    debugForceRoundtrip = false;
+    if(debugLastPick){
+      ctx.save();
+      ctx.strokeStyle = '#ff0'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(debugLastPick.x, debugLastPick.y, 5, 0, Math.PI*2); ctx.stroke();
+      if(debugLastPick.nodeX!=null){
+        ctx.strokeStyle = '#f0f';
+        ctx.beginPath(); ctx.arc(debugLastPick.nodeX, debugLastPick.nodeY!, 5, 0, Math.PI*2); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(debugLastPick.x, debugLastPick.y); ctx.lineTo(debugLastPick.nodeX, debugLastPick.nodeY!); ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
   function logBaselineOnce(){ if(baselineLogged) return; if(frameTimes.length<30) return; const avg = frameTimes.reduce((a,b)=>a+b,0)/frameTimes.length; try { if((window as any).__debugLattice){ console.log('[lattice] baseline', { frames:frameTimes.length, avgMs:avg.toFixed(2), nodeCount:nodes.length }); } } catch {} baselineLogged=true; }
   function draw(){
     const t0 = performance.now();
@@ -129,14 +198,14 @@ export function mountLattice(canvas: HTMLCanvasElement){
     else if(zoom!==prevZoom){ layoutVersion++; }
     prevZoom = zoom;
     if(!structuralChanged) redrawCount++;
-    if((window as any).__debugLattice){ console.log('[lattice]', structuralChanged?'rebuild':'redraw', { rebuildCount, redrawCount }); }
+  if(debugEnabled){ console.log('[lattice]', structuralChanged?'rebuild':'redraw', { rebuildCount, redrawCount }); }
     const roots = prepared? prepared.roots : ({} as any); const multi = prepared? prepared.multi : false;
   const { nodes: builtNodes } = drawPipeline({ ctx, canvas, dpr, zoom, mode, geometry:getGeometry(mode), coll, inputMode, showExtrap, extrapLabelMode, edLabelSteps, labelMode, axisX: axisXSel, axisY: axisYSel, inputSingleGen: axisXSel, inputPairX: axisXSel, inputPairY: axisYSel, inputEdDivisions, inputEdXStep, inputEdYStep, offsetSteps: axisYSel==='offset'? yOffsetValue:0, roots, multi, prepared, active });
     nodes = builtNodes;
     lastCellUsed = BASE_CELL * dpr * zoom;
     nodesLayoutVersion = layoutVersion;
     // Debug geometry symmetric sanity (triangular mode only, once per rebuild)
-    if(structuralChanged && mode===GeometryMode.Triangular && (window as any).__debugLattice){
+  if(structuralChanged && mode===GeometryMode.Triangular && debugEnabled){
       try {
         const g = getGeometry(mode);
         const a = g.project(1,0); const b = g.project(-1,0);
@@ -144,7 +213,9 @@ export function mountLattice(canvas: HTMLCanvasElement){
         if(!symOk) console.warn('[lattice] triangular symmetry check failed', a, b);
       } catch {}
     }
-    const dt = performance.now()-t0; frameTimes.push(dt); logBaselineOnce();
+  // Debug probes after drawing nodes/highlights
+  debugRoundtripCheck(ctx, lastCellUsed);
+  const dt = performance.now()-t0; frameTimes.push(dt); logBaselineOnce();
   }
 
   // Unified pick: map screen -> fractional lattice -> nearest integer (gx,gy) within tolerance then find node.
@@ -163,13 +234,14 @@ export function mountLattice(canvas: HTMLCanvasElement){
     const gxRound = Math.round(inv.gx);
     const gyRound = Math.round(inv.gy);
     // Find closest node with these logical coords (allow multiple tones share coords only unison duplication case)
-    let best: Tone | null = null; let bestDist2 = Infinity;
+    let best: Tone | null = null; let bestDist2 = Infinity; let bestNode:any=null;
     for(const n of nodes){
       if(n.gx===gxRound && n.gy===gyRound){
         const dx = xPx - n.x; const dy = yPx - n.y; const d2 = dx*dx+dy*dy;
-        if(d2 < bestDist2 && d2 <= (n.r*n.r*2.25)){ best=n.tone; bestDist2=d2; }
+        if(d2 < bestDist2 && d2 <= (n.r*n.r*2.25)){ best=n.tone; bestDist2=d2; bestNode=n; }
       }
     }
+  if(debugEnabled){ debugLastPick = { x:xPx, y:yPx, nodeX: bestNode?.x, nodeY: bestNode?.y, gx:gxRound, gy:gyRound }; }
     return best;
   }
   // Triad plugin state
@@ -205,7 +277,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
     onNoteOff: (id: string)=>{ emit('tone/noteOff',{id}); }
   });
 
-  const offScale = on('scale/update', ({ coll: c })=>{ coll=c; parseOffset(); requestDraw(); });
+  const offScale = on('scale/update', ({ coll: c })=>{ coll=c; requestDraw(); });
   const offSel = on('tone/select', ({ id })=>{ active.add(id); requestDraw(); });
   const offOn = on('tone/noteOn', ({ id })=>{ active.add(id); requestDraw(); });
   const offOff = on('tone/noteOff', ({ id })=>{ active.delete(id); requestDraw(); });

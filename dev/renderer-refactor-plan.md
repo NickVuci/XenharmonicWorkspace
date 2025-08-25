@@ -2,6 +2,8 @@
 
 Date: 2025-08-23
 
+> Status: Paused (merged work to date). Core extraction (shared helpers, interaction controller, drawing utilities) completed for lattice-focused refactors; remaining renderer improvements deferred to resume later.
+
 ## Goals
 - Reduce duplication between `line.ts` and `circle.ts` (labeling, grouping, colors, interaction, active highlighting).
 - Clarify responsibilities: data prep vs layout mapping vs drawing vs interaction.
@@ -144,3 +146,24 @@ drawLabel(ctx, opts)
 
 ---
 Prepared for implementation; proceed with Phase 1 when ready.
+
+---
+## Paused Summary (2025-08-25)
+
+Completed / Incorporated:
+- Shared helpers (`shared.ts`), pointer controller (`interact.ts`), drawing utils groundwork.
+- Consistent palette + labeling path now also leveraged indirectly by lattice work.
+
+Deferred Tasks (to pick up on resume):
+1. Full label pass unification (Phase 4) – circle & line still partly inline.
+2. Accessibility hook & debug overlay (Phase 5 ideas).
+3. Period tone synthetic unification (decide whether to embed in collection).
+4. Unit tests for `computeLabel` & grouping logic.
+5. Configurable grouping precision & palette extension.
+
+Merge Notes:
+- No breaking API surface changes expected; existing views operate with current shared utilities.
+- Debug hooks behind optional globals; safe for main branch.
+
+Next Resume Entry Point:
+- Start at Phase 4 with a focused branch: "renderer-label-pass" implementing two-pass label placement.
