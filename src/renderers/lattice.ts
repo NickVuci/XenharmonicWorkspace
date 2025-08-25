@@ -3,6 +3,7 @@ import { on, emit } from '../bus';
 import { computeLabel, getRootsMeta, isMultiGen } from './shared';
 import { extrapolateInterval } from '../domain/extrapolate';
 import { drawLabel, drawHighlight, DOT_BASE_R, drawUnisonDot } from './drawUtil';
+import { GeometryMode, InputMode, LabelSelection, BASE_CELL, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP, OFFSET_MIN, OFFSET_MAX, ED_DIV_MIN, ED_DIV_MAX, ED_HSTEP_MIN, ED_HSTEP_MAX, LABEL_CELL_THRESHOLD } from './lattice/constants';
 
 interface NodeGeom { x:number; y:number; r:number; tone: Tone; gx?:number; gy?:number; }
 
@@ -10,7 +11,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
   let coll: ToneCollection | null = null;
   const active = new Set<string>();
   const dpr = Math.max(1, window.devicePixelRatio||1);
-  let mode: 'square' | 'triangular' = 'square';
+  let mode: GeometryMode = GeometryMode.Square;
   let zoom = 1;
   let nodes: NodeGeom[] = [];
   let labelMode: 'ratio' | 'cents' = 'ratio';
@@ -23,7 +24,6 @@ export function mountLattice(canvas: HTMLCanvasElement){
   let extrapLabelMode: 'ratio' | 'cents' | 'coords' | 'ratio+coords' | 'fullratio' = 'ratio';
   let edLabelSteps = false; // show simple ED step numbers when in equal-division mode
   // Input selection state
-  type InputMode = 'auto' | 'single-gen' | 'pair-gen' | 'equal-division';
   let inputMode: InputMode = 'auto';
   let inputSingleGen = 'g1';
   let inputPairX = 'g1';
@@ -60,7 +60,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
   modeBtn.textContent='Sq';
   modeBtn.title='Toggle lattice geometry';
   modeBtn.style.cssText='position:absolute; right:6px; bottom:82px; width:32px; height:32px; background:#263b5d; color:#fff; border:1px solid #33485f; border-radius:6px; cursor:pointer; font-size:11px; z-index:12; display:flex; align-items:center; justify-content:center;';
-  modeBtn.addEventListener('click', ()=>{ mode = mode==='square' ? 'triangular' : 'square'; modeBtn.textContent = mode==='square' ? 'Sq' : 'Tri'; requestDraw(); });
+  modeBtn.addEventListener('click', ()=>{ mode = mode===GeometryMode.Square ? GeometryMode.Triangular : GeometryMode.Square; modeBtn.textContent = mode===GeometryMode.Square ? 'Sq' : 'Tri'; requestDraw(); });
   parent.appendChild(modeBtn);
   // Input configuration panel
   function ensureInputPanel(gPrefixes: string[]){
@@ -108,8 +108,8 @@ export function mountLattice(canvas: HTMLCanvasElement){
           fillSelect('in-pair-y', gPrefixes, inputPairY); }
         else if(act==='in-pair-y'){ inputPairY = el.value; if(inputPairY===inputPairX){ inputPairX = gPrefixes.find(g=> g!==inputPairY) || inputPairX; }
           fillSelect('in-pair-x', gPrefixes, inputPairX); }
-        else if(act==='in-ed-div'){ const v=parseInt(el.value,10); if(isFinite(v)&&v>=2){ inputEdDivisions = v; } }
-  else if(act==='in-ed-hstep'){ const v=parseInt(el.value,10); if(isFinite(v)&&v>=1){ inputEdHorizStep = Math.min(Math.max(1,v), Math.max(1,inputEdDivisions-1)); (el as HTMLInputElement).value = String(inputEdHorizStep); } }
+    else if(act==='in-ed-div'){ const v=parseInt(el.value,10); if(isFinite(v)&&v>=ED_DIV_MIN){ inputEdDivisions = Math.min(Math.max(ED_DIV_MIN,v), ED_DIV_MAX); } }
+  else if(act==='in-ed-hstep'){ const v=parseInt(el.value,10); if(isFinite(v)&&v>=ED_HSTEP_MIN){ inputEdHorizStep = Math.min(Math.max(ED_HSTEP_MIN,v), Math.max(ED_HSTEP_MIN, inputEdDivisions-1)); (el as HTMLInputElement).value = String(inputEdHorizStep); } }
         requestDraw();
       });
     }
@@ -171,16 +171,16 @@ export function mountLattice(canvas: HTMLCanvasElement){
   function parseOffset(){
     const v = parseInt(offsetText,10);
     offsetSteps = isFinite(v) ? v : 0;
-    if(offsetSteps < -128) offsetSteps = -128; if(offsetSteps > 128) offsetSteps = 128;
+  if(offsetSteps < OFFSET_MIN) offsetSteps = OFFSET_MIN; if(offsetSteps > OFFSET_MAX) offsetSteps = OFFSET_MAX;
   }
   parseOffset();
 
   ui.addEventListener('click', e=>{
     const b = (e.target as HTMLElement).closest('button'); if(!b) return;
     const act = b.getAttribute('data-act');
-  if(act==='zoom-in'){ zoom = Math.min(4, zoom * 1.25); requestDraw(); }
-  else if(act==='zoom-out'){ zoom = Math.max(0.4, zoom / 1.25); requestDraw(); }
-  else if(act==='mode'){ mode = mode==='square' ? 'triangular' : 'square'; (b as HTMLButtonElement).textContent = mode==='square' ? 'Sq' : 'Tri'; requestDraw(); }
+  if(act==='zoom-in'){ zoom = Math.min(ZOOM_MAX, zoom * ZOOM_STEP); requestDraw(); }
+  else if(act==='zoom-out'){ zoom = Math.max(ZOOM_MIN, zoom / ZOOM_STEP); requestDraw(); }
+  else if(act==='mode'){ mode = mode===GeometryMode.Square ? GeometryMode.Triangular : GeometryMode.Square; (b as HTMLButtonElement).textContent = mode===GeometryMode.Square ? 'Sq' : 'Tri'; requestDraw(); }
   else if(act==='offset-inc'){ const inp = ui.querySelector<HTMLInputElement>('input[data-act="offset"]'); if(inp){ inp.value = String(parseInt(inp.value||'0',10)+1); offsetText=inp.value; parseOffset(); requestDraw(); } }
   else if(act==='offset-dec'){ const inp = ui.querySelector<HTMLInputElement>('input[data-act="offset"]'); if(inp){ inp.value = String(parseInt(inp.value||'0',10)-1); offsetText=inp.value; parseOffset(); requestDraw(); } }
   // removed old labelmode button
@@ -192,28 +192,32 @@ export function mountLattice(canvas: HTMLCanvasElement){
     const b = (e.target as HTMLElement).closest('button[data-act="zoom-in"],button[data-act="zoom-out"]');
     if(!b) return; // already handled in main listener if inside ui
     const act = b.getAttribute('data-act');
-    if(act==='zoom-in'){ zoom = Math.min(4, zoom * 1.25); requestDraw(); }
-    else if(act==='zoom-out'){ zoom = Math.max(0.4, zoom / 1.25); requestDraw(); }
+  if(act==='zoom-in'){ zoom = Math.min(ZOOM_MAX, zoom * ZOOM_STEP); requestDraw(); }
+  else if(act==='zoom-out'){ zoom = Math.max(ZOOM_MIN, zoom / ZOOM_STEP); requestDraw(); }
   });
   ui.addEventListener('change', e=>{
     const target = e.target as HTMLElement;
     const inp = target.closest('input[data-act="offset"]') as HTMLInputElement | null;
     if(inp){ offsetText = inp.value.trim() || '0'; parseOffset(); requestDraw(); return; }
     const sel = target.closest('select[data-act="label-select"]') as HTMLSelectElement | null;
-    if(sel){ applyLabelSelection(sel.value); requestDraw(); }
+  if(sel){ applyLabelSelection(sel.value as LabelSelection); requestDraw(); }
   });
 
-  function applyLabelSelection(val: string){
+  function applyLabelSelection(val: LabelSelection){
     if(inputMode==='equal-division'){
       if(val==='ed-steps'){ edLabelSteps = true; extrapLabelMode='cents'; }
       else { edLabelSteps = false; if(val==='ed-cents') extrapLabelMode='cents'; else if(val==='ed-coords') extrapLabelMode='coords'; else if(val==='ed-cents+coords') extrapLabelMode='ratio+coords'; }
       labelMode = (val==='ed-cents'||val==='ed-cents+coords')? 'cents':'ratio';
     } else {
       edLabelSteps = false;
-      if(val==='ratio' || val==='cents'){ labelMode = val as any; extrapLabelMode = val as any; }
-      else { // extended extrap labels
+      if(val==='ratio' || val==='cents'){
+        labelMode = val as any;
         extrapLabelMode = val as any;
-        labelMode = (val==='cents' || val==='coords')? 'cents':'ratio';
+      } else {
+        // extended modes: ratio+coords, fullratio, coords
+        extrapLabelMode = val as any;
+        if(val==='coords') labelMode = 'cents'; // keep numeric for coords-only
+        else labelMode = 'ratio';
       }
     }
   }
@@ -237,8 +241,8 @@ export function mountLattice(canvas: HTMLCanvasElement){
     sel.innerHTML = opts.map(o=> `<option value="${o.v}">${o.t}</option>`).join('');
     // choose best match or default
     const preferred = current && opts.some(o=> o.v===current) ? current : opts[0].v;
-    sel.value = preferred;
-    applyLabelSelection(preferred);
+  sel.value = preferred;
+  applyLabelSelection(preferred as LabelSelection);
   }
 
   function resize(){
@@ -279,10 +283,10 @@ export function mountLattice(canvas: HTMLCanvasElement){
 
     const cx = canvas.width/2; const cy = canvas.height/2;
     const sqrt3 = Math.sqrt(3);
-    const cell = 70 * dpr * zoom; // base cell size
+  const cell = BASE_CELL * dpr * zoom; // base cell size
     // Draw infinite lattice grid covering canvas
-    ctx.beginPath(); ctx.lineWidth=1; ctx.strokeStyle = mode==='square'? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.05)';
-    if(mode==='square'){
+  ctx.beginPath(); ctx.lineWidth=1; ctx.strokeStyle = mode===GeometryMode.Square? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.05)';
+  if(mode===GeometryMode.Square){
       const colsLeft = Math.ceil(cx / cell)+2, colsRight = Math.ceil((canvas.width-cx)/cell)+2;
       for(let i=-colsLeft;i<=colsRight;i++){ const x = cx + i*cell; ctx.moveTo(x,0); ctx.lineTo(x,canvas.height); }
       const rowsUp = Math.ceil(cy / cell)+2, rowsDown = Math.ceil((canvas.height-cy)/cell)+2;
@@ -380,8 +384,8 @@ export function mountLattice(canvas: HTMLCanvasElement){
         for(let gy=-Ny; gy<=Ny; gy++){
           for(let gx=-Nx; gx<=Nx; gx++){
             // Skip far off-screen earlier to save work (approx by projected positions)
-            const tx = mode==='square'? gx : (gx + 0.5*gy);
-            const tyUnits = mode==='square'? gy : (-sqrt3/2)*gy;
+            const tx = mode===GeometryMode.Square? gx : (gx + 0.5*gy);
+            const tyUnits = mode===GeometryMode.Square? gy : (-sqrt3/2)*gy;
             const x = cx + tx*cell; const y = cy - tyUnits*cell;
             if(x < -r || x > canvas.width + r || y < -r || y > canvas.height + r) continue;
             const intervalInfo = extrapolateInterval(coll, gx, gy, pairGX, pairGY);
@@ -396,7 +400,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
             ctx.beginPath(); ctx.arc(x,y,drawR,0,Math.PI*2);
             ctx.fillStyle = isActual ? '#d8e9fa' : '#8ba0b4';
             ctx.fill(); ctx.strokeStyle = isActual? '#1a2533' : '#1a2330'; ctx.lineWidth=1; ctx.stroke();
-            if(cell>55){
+            if(cell>LABEL_CELL_THRESHOLD){
               let text: string;
               switch(extrapLabelMode){
                 case 'ratio':
@@ -448,14 +452,14 @@ export function mountLattice(canvas: HTMLCanvasElement){
           } else {
             if(prefix==='g1') gx = rel; else if(prefix==='g2') gy = rel; else gx = rel;
           }
-          const tx = mode==='square'? gx : (gx + 0.5*gy);
-          const tyUnits = mode==='square'? gy : (-sqrt3/2)*gy;
+          const tx = mode===GeometryMode.Square? gx : (gx + 0.5*gy);
+          const tyUnits = mode===GeometryMode.Square? gy : (-sqrt3/2)*gy;
           const x = cx + tx*cell; const y = cy - tyUnits*cell;
           if(x < -r || x > canvas.width + r || y < -r || y > canvas.height + r) continue;
           ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2);
           ctx.fillStyle = prefix==='g1'? '#7aa2ff' : (prefix==='g2'? '#ffb37a' : '#9fb0c9');
           ctx.fill(); ctx.strokeStyle='#17202e'; ctx.lineWidth=1.1; ctx.stroke();
-          if(cell>55){ drawLabel(ctx,{ x, y: y-(r+6), text: labelFor(t), color:'#d4e6ff', baseline:'middle'}); }
+          if(cell>LABEL_CELL_THRESHOLD){ drawLabel(ctx,{ x, y: y-(r+6), text: labelFor(t), color:'#d4e6ff', baseline:'middle'}); }
           nodes.push({ x, y, r: r+2, tone: t, gx, gy });
         }
       }
@@ -482,13 +486,13 @@ export function mountLattice(canvas: HTMLCanvasElement){
           const totalSteps = gxh + gy; // combine with vertical primitive step (size 1)
           const posWrapped = ((totalSteps % inputEdDivisions)+inputEdDivisions)%inputEdDivisions;
           const posCents = posWrapped * stepCents;
-          const tx = mode==='square'? gx : (gx + 0.5*gy);
-          const tyUnits = mode==='square'? gy : (-Math.sqrt(3)/2)*gy;
+          const tx = mode===GeometryMode.Square? gx : (gx + 0.5*gy);
+          const tyUnits = mode===GeometryMode.Square? gy : (-Math.sqrt(3)/2)*gy;
           const x = cx + tx*cell; const y = cy - tyUnits*cell;
           if(x < -rUni || x > canvas.width + rUni || y < -rUni || y > canvas.height + rUni) continue;
           ctx.beginPath(); ctx.arc(x,y,rUni,0,Math.PI*2);
           ctx.fillStyle = '#b8cee3'; ctx.fill(); ctx.strokeStyle='#142132'; ctx.lineWidth=1; ctx.stroke();
-          if(cell>55){
+          if(cell>LABEL_CELL_THRESHOLD){
             let text='';
             if(edLabelSteps){
               text = String(posWrapped);
@@ -525,14 +529,14 @@ export function mountLattice(canvas: HTMLCanvasElement){
           const gxMapped = gx + gy*offsetSteps;
           const tone = stepMap.get(gxMapped);
           if(!tone) continue;
-          const tx = mode==='square'? gx : (gx + 0.5*gy); // keep visual grid stable
-          const tyUnits = mode==='square'? gy : (-sqrt3/2)*gy;
+          const tx = mode===GeometryMode.Square? gx : (gx + 0.5*gy); // keep visual grid stable
+          const tyUnits = mode===GeometryMode.Square? gy : (-sqrt3/2)*gy;
           const x = cx + tx*cell; const y = cy - tyUnits*cell;
           if(x < -r || x > canvas.width + r || y < -r || y > canvas.height + r) continue;
           const isUnison = tone.id==='0';
           if(isUnison){ drawUnisonDot(ctx,{x,y,r}); }
           else { ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle='#7aa2ff'; ctx.fill(); ctx.strokeStyle='#17202e'; ctx.lineWidth=1.1; ctx.stroke(); }
-          if(cell>55){ drawLabel(ctx,{ x, y: y-(r+6), text: labelFor(tone), color:'#d4e6ff', baseline:'middle'}); }
+          if(cell>LABEL_CELL_THRESHOLD){ drawLabel(ctx,{ x, y: y-(r+6), text: labelFor(tone), color:'#d4e6ff', baseline:'middle'}); }
           nodes.push({ x, y, r: r+2, tone, gx:gxMapped, gy });
         }
       }
@@ -567,8 +571,8 @@ export function mountLattice(canvas: HTMLCanvasElement){
   canvas.addEventListener('mousedown', e=>{
     if(e.button!==0) return; const {x,y}=toCanvas(e); const n=pick(x,y);
     if(n){ downNode=n; emit('tone/select',{id:n.tone.id}); emit('tone/noteOn',{id:n.tone.id, freqHz: n.tone.freqHz}); return; }
-    if(mode==='triangular'){
-      const cx = canvas.width/2; const cy = canvas.height/2; const cell = 70 * dpr * zoom; const sqrt3=Math.sqrt(3);
+    if(mode===GeometryMode.Triangular){
+      const cx = canvas.width/2; const cy = canvas.height/2; const cell = BASE_CELL * dpr * zoom; const sqrt3=Math.sqrt(3);
       const dx = (x - cx)/cell; const gyf = ( (y - cy) / (sqrt3/2*cell) ); const gxf = dx - 0.5*gyf;
       const i = Math.floor(gxf); const j = Math.floor(gyf); const fx = gxf - i; const fy = gyf - j;
       const tri = (fx + fy <= 1) ? [[i,j],[i+1,j],[i,j+1]] : [[i+1,j],[i+1,j+1],[i,j+1]];
