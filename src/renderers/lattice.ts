@@ -74,8 +74,25 @@ export function mountLattice(canvas: HTMLCanvasElement){
   function parseOffset(){ const v = parseInt(offsetText,10); offsetSteps = isFinite(v)? v : 0; if(offsetSteps<OFFSET_MIN) offsetSteps=OFFSET_MIN; if(offsetSteps>OFFSET_MAX) offsetSteps=OFFSET_MAX; }
   parseOffset();
 
-  function applyLabelSelection(val: LabelSelection){ const derived = deriveLabelState(val, inputMode); labelMode = derived.labelMode; extrapLabelMode = derived.extrapLabelMode; edLabelSteps = derived.edLabelSteps; showGenSteps = derived.showSteps; }
-  function updateLabelDropdown(hasG2:boolean){ const sel = uiHandles.root.querySelector<HTMLSelectElement>('select[data-act="label-select"]'); if(!sel) return; const opts = availableLabelOptions({ inputMode, hasG2, showExtrap }); const current = sel.value as LabelSelection; sel.innerHTML = opts.map(o=>`<option value="${o.value}">${o.title}</option>`).join(''); const preferred = current && opts.some(o=> o.value===current) ? current : opts[0].value; sel.value = preferred; applyLabelSelection(preferred); }
+  function applyLabelSelection(val: LabelSelection){
+    const derived = deriveLabelState(val, inputMode);
+    labelMode = derived.labelMode; extrapLabelMode = derived.extrapLabelMode; edLabelSteps = derived.edLabelSteps; showGenSteps = derived.showSteps;
+  }
+  let labelCtxSig = '';
+  function refreshLabelDropdown(hasG2:boolean){
+    const sel = uiHandles.root.querySelector<HTMLSelectElement>('select[data-act="label-select"]'); if(!sel) return;
+    const contextSig = [inputMode, showExtrap?'ex1':'ex0', hasG2?'g2':'g1'].join('|');
+    // Only rebuild option list when availability context changes
+    if(contextSig !== labelCtxSig){
+      labelCtxSig = contextSig;
+      const opts = availableLabelOptions({ inputMode, hasG2, showExtrap });
+      const current = sel.value as LabelSelection;
+      sel.innerHTML = opts.map(o=>`<option value="${o.value}">${o.title}</option>`).join('');
+      const preferred = current && opts.some(o=> o.value===current) ? current : opts[0].value;
+      sel.value = preferred;
+      applyLabelSelection(preferred);
+    }
+  }
 
   // Draw scheduling
   let raf = 0; let pendingDraw = false; let lastCellUsed = 0;
@@ -84,11 +101,13 @@ export function mountLattice(canvas: HTMLCanvasElement){
   function resize(){ const rect = parent.getBoundingClientRect(); canvas.width=Math.floor(rect.width*dpr); canvas.height=Math.floor(rect.height*dpr); requestDraw(); }
   window.addEventListener('resize', resize, { passive:true });
   let ro: ResizeObserver | null = null; if((window as any).ResizeObserver){ ro = new ResizeObserver(()=>{ resize(); }); try { ro.observe(parent); } catch {} }
+  // Perf & layout tracking
+  let layoutVersion = 0; let nodesLayoutVersion = 0; let prevZoom = zoom; const frameTimes:number[] = []; let baselineLogged=false;
+  function logBaselineOnce(){ if(baselineLogged) return; if(frameTimes.length<30) return; const avg = frameTimes.reduce((a,b)=>a+b,0)/frameTimes.length; try { if((window as any).__debugLattice){ console.log('[lattice] baseline', { frames:frameTimes.length, avgMs:avg.toFixed(2), nodeCount:nodes.length }); } } catch {} baselineLogged=true; }
   function draw(){
+    const t0 = performance.now();
     const ctx = canvas.getContext('2d')!;
-    ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0,0,canvas.width,canvas.height);
-    ctx.fillStyle = '#0d1428'; ctx.fillRect(0,0,canvas.width,canvas.height);
-    if(!coll && inputMode!== 'equal-division') return; // allow ED lattice without external coll
+    if(!coll && inputMode!== 'equal-division') { ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0,0,canvas.width,canvas.height); ctx.fillStyle='#0d1428'; ctx.fillRect(0,0,canvas.width,canvas.height); return; }
     const prepared = prepareToneData(coll);
     const hasG2 = prepared? prepared.hasG2 : false;
     uiHandles.setOffsetVisible(!hasG2);
@@ -96,25 +115,42 @@ export function mountLattice(canvas: HTMLCanvasElement){
     const gPrefixes = prepared? prepared.generatorPrefixes : [];
     uiHandles.updateAxisSelectors(gPrefixes, axisX, axisY);
     uiHandles.updateInputPanel(gPrefixes, { mode, inputMode, inputSingleGen, inputPairX, inputPairY, inputEdDivisions, inputEdHorizStep, showExtrap, labelSelection:'ratio', offsetSteps });
-  // Ensure label dropdown options are current (previous refactor omitted invoking this)
-  updateLabelDropdown(hasG2);
+    refreshLabelDropdown(hasG2);
     // Structural key computation
     const collSig = coll ? (coll.tones.length+':' + (coll.tones[0]?.id||'') + ':' + (coll.tones[coll.tones.length-1]?.id||'')) : 'none';
     const genSig = computeGeneratorSignature(coll);
     const effectiveHasG2 = (inputMode==='pair-gen') || (hasG2 && inputMode!=='single-gen' && inputMode!=='equal-division');
     const pairGX = axisX; const pairGY = axisY;
-    const structuralKey = [collSig, genSig, inputMode, effectiveHasG2?'g2':'g1', pairGX, pairGY, axisX, axisY, showExtrap?'ex1':'ex0', inputSingleGen, inputPairX, inputPairY, inputEdDivisions, inputEdHorizStep, offsetSteps, extrapLabelMode, edLabelSteps?'eds1':'eds0'].join('|');
+    // Structural key excludes label-only modes so label changes trigger redraw only
+    const structuralKey = [collSig, genSig, inputMode, effectiveHasG2?'g2':'g1', pairGX, pairGY, axisX, axisY, showExtrap?'ex1':'ex0', inputSingleGen, inputPairX, inputPairY, inputEdDivisions, inputEdHorizStep, offsetSteps].join('|');
     const structuralChanged = structuralKey !== prevStructuralKey;
-    if(structuralChanged){ prevStructuralKey = structuralKey; rebuildCount++; } else { redrawCount++; }
+    if(structuralChanged){ prevStructuralKey = structuralKey; rebuildCount++; layoutVersion++; }
+    else if(zoom!==prevZoom){ layoutVersion++; }
+    prevZoom = zoom;
+    if(!structuralChanged) redrawCount++;
     if((window as any).__debugLattice){ console.log('[lattice]', structuralChanged?'rebuild':'redraw', { rebuildCount, redrawCount }); }
     const roots = prepared? prepared.roots : ({} as any); const multi = prepared? prepared.multi : false;
+    // Clear & background move into pipeline soon; keep here minimal for now
+    ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0,0,canvas.width,canvas.height); ctx.fillStyle='#0d1428'; ctx.fillRect(0,0,canvas.width,canvas.height);
     const { nodes: builtNodes } = drawPipeline({ ctx, canvas, dpr, zoom, mode, geometry:getGeometry(mode), coll, inputMode, showExtrap, extrapLabelMode, edLabelSteps, labelMode, axisX, axisY, inputSingleGen, inputPairX, inputPairY, inputEdDivisions, inputEdHorizStep, offsetSteps, roots, multi, prepared, active });
     nodes = builtNodes;
     lastCellUsed = BASE_CELL * dpr * zoom;
+    nodesLayoutVersion = layoutVersion;
+    // Debug geometry symmetric sanity (triangular mode only, once per rebuild)
+    if(structuralChanged && mode===GeometryMode.Triangular && (window as any).__debugLattice){
+      try {
+        const g = getGeometry(mode);
+        const a = g.project(1,0); const b = g.project(-1,0);
+        const symOk = Math.abs((a.xUnits) - (-b.xUnits)) < 1e-6;
+        if(!symOk) console.warn('[lattice] triangular symmetry check failed', a, b);
+      } catch {}
+    }
+    const dt = performance.now()-t0; frameTimes.push(dt); logBaselineOnce();
   }
 
   // Picking only for playable tone nodes
   function pickToneAt(clientX:number, clientY:number){
+    if(nodesLayoutVersion !== layoutVersion) return null; // stale nodes (shouldn't happen, defensive)
     const rect = canvas.getBoundingClientRect();
     const x = (clientX - rect.left) * dpr;
     const y = (clientY - rect.top) * dpr;
