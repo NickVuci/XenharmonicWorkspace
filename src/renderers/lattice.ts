@@ -8,6 +8,8 @@ import { createLatticeUI } from './lattice/ui';
 import { getGeometry } from './lattice/geometry';
 import { prepareToneData, buildExtrapGrid, buildSingleGen, buildEqualDivision } from './lattice/data';
 import { availableLabelOptions, deriveLabelState, formatExtrapLabel, formatEdLabel, formatActualLabel } from './lattice/labels';
+import { attachPointerController } from './interact';
+import { detectTriad } from './lattice/triads';
 
 // Helper: compute a lightweight generator hash (ordering + relative roots) to invalidate cache on rotations
 function computeGeneratorSignature(coll: ToneCollection | null){
@@ -345,37 +347,51 @@ export function mountLattice(canvas: HTMLCanvasElement){
   }
 
   // Picking only for playable tone nodes
-  function pick(x:number,y:number){ for(const n of nodes){ const dx=x-n.x, dy=y-n.y; if(dx*dx+dy*dy <= n.r*n.r) return n; } return null; }
-  function toCanvas(e: MouseEvent){ const r = canvas.getBoundingClientRect(); return { x:(e.clientX-r.left)*dpr, y:(e.clientY-r.top)*dpr }; }
-  let downNode: NodeGeom | null = null;
-  let triadActive: string[] = [];
-  function playTriad(ids: string[]){
-    triadActive = ids;
-    for(const id of ids){ const n = nodes.find(nn=> nn.tone.id===id); if(n){ emit('tone/select',{id:n.tone.id}); emit('tone/noteOn',{id:n.tone.id, freqHz:n.tone.freqHz}); } }
+  function pickToneAt(clientX:number, clientY:number){
+    const rect = canvas.getBoundingClientRect();
+    const x = (clientX - rect.left) * dpr;
+    const y = (clientY - rect.top) * dpr;
+    for(const n of nodes){ const dx=x-n.x, dy=y-n.y; if(dx*dx+dy*dy <= n.r*n.r) return n.tone; }
+    return null;
   }
-  function stopTriad(){ for(const id of triadActive){ emit('tone/noteOff',{id}); } triadActive=[]; }
-  canvas.addEventListener('mousedown', e=>{
-    if(e.button!==0) return; const {x,y}=toCanvas(e); const n=pick(x,y);
-    if(n){ downNode=n; emit('tone/select',{id:n.tone.id}); emit('tone/noteOn',{id:n.tone.id, freqHz: n.tone.freqHz}); return; }
-    if(mode===GeometryMode.Triangular){
-      // Triad detection retained here; will move to geometry/chords module in Phase 6
-      const cx = canvas.width/2; const cy = canvas.height/2; const cell = BASE_CELL * dpr * zoom; const sqrt3=Math.sqrt(3);
-      const dx = (x - cx)/cell; const gyf = ( (y - cy) / (sqrt3/2*cell) ); const gxf = dx - 0.5*gyf;
-      const i = Math.floor(gxf); const j = Math.floor(gyf); const fx = gxf - i; const fy = gyf - j;
-      const tri = (fx + fy <= 1) ? [[i,j],[i+1,j],[i,j+1]] : [[i+1,j],[i+1,j+1],[i,j+1]];
-      const cornerIds: string[] = [];
-      for(const [gxI,gyI] of tri){ const node = nodes.find(nn=> nn.gx===gxI && nn.gy===gyI); if(node){ cornerIds.push(node.tone.id); } }
-      const uniq = Array.from(new Set(cornerIds));
-      if(uniq.length===3){ playTriad(uniq); }
+  // Triad plugin state
+  let triadActive: string[] = [];
+  const triadStop = ()=>{ if(!triadActive.length) return; for(const id of triadActive){ emit('tone/noteOff',{id}); } triadActive=[]; };
+  const handleTriadPointerDown = (e: PointerEvent)=>{
+    if(e.button!==0) return;
+    if(mode!==GeometryMode.Triangular){ return; }
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * dpr;
+    const y = (e.clientY - rect.top) * dpr;
+    const cell = BASE_CELL * dpr * zoom;
+    const cx = canvas.width/2; const cy = canvas.height/2;
+    const ids = detectTriad({ mode, nodes, x, y, cx, cy, cell, geometry: getGeometry(mode) });
+    if(ids){
+      // Prevent single-note controller from also triggering
+      e.stopImmediatePropagation();
+      triadActive = ids;
+      for(const id of ids){ const n = nodes.find(nn=> nn.tone.id===id); if(n){ emit('tone/select',{id}); emit('tone/noteOn',{id, freqHz:n.tone.freqHz}); } }
     }
+  };
+  const handleTriadPointerUp = ()=>{ triadStop(); };
+  const handleTriadLeave = ()=>{ triadStop(); };
+  canvas.addEventListener('pointerdown', handleTriadPointerDown, { capture:true });
+  window.addEventListener('pointerup', handleTriadPointerUp);
+  canvas.addEventListener('pointerleave', handleTriadLeave);
+
+  // Attach unified pointer controller for single-note behavior
+  const detachPointer = attachPointerController({
+    canvas,
+    getColl: ()=> coll,
+    pick: (clientX: number, clientY: number)=> pickToneAt(clientX, clientY),
+    onNoteOn: (id: string, freqHz: number)=>{ emit('tone/select',{id}); emit('tone/noteOn',{id, freqHz}); },
+    onNoteOff: (id: string)=>{ emit('tone/noteOff',{id}); }
   });
-  window.addEventListener('mouseup', ()=>{ if(downNode){ emit('tone/noteOff',{id:downNode.tone.id}); downNode=null; } if(triadActive.length) stopTriad(); });
-  canvas.addEventListener('mouseleave', ()=>{ if(downNode){ emit('tone/noteOff',{id:downNode.tone.id}); downNode=null; } if(triadActive.length) stopTriad(); });
 
   const offScale = on('scale/update', ({ coll: c })=>{ coll=c; parseOffset(); requestDraw(); });
   const offSel = on('tone/select', ({ id })=>{ active.add(id); requestDraw(); });
   const offOn = on('tone/noteOn', ({ id })=>{ active.add(id); requestDraw(); });
   const offOff = on('tone/noteOff', ({ id })=>{ active.delete(id); requestDraw(); });
   resize(); requestDraw();
-  return ()=>{ offScale(); offSel(); offOn(); offOff(); cancelAnimationFrame(raf); window.removeEventListener('resize', resize); uiHandles.destroy(); };
+  return ()=>{ offScale(); offSel(); offOn(); offOff(); cancelAnimationFrame(raf); window.removeEventListener('resize', resize); uiHandles.destroy(); canvas.removeEventListener('pointerdown', handleTriadPointerDown, true); window.removeEventListener('pointerup', handleTriadPointerUp); canvas.removeEventListener('pointerleave', handleTriadLeave); detachPointer(); };
 }
