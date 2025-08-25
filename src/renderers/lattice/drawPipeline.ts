@@ -35,12 +35,18 @@ export function drawPipeline(di: DrawInputs): DrawResult {
   const nodes: LatticeNode[] = [];
   const cx = canvas.width/2; const cy = canvas.height/2;
   const cell = BASE_CELL * dpr * zoom;
-  const rBase = DOT_BASE_R * dpr * Math.min(1.6, Math.max(0.55, cell/70));
+  // Centralized radius scaling (future: share across renderers)
+  const radiusScale = Math.min(1.6, Math.max(0.55, cell/70));
+  const rBase = DOT_BASE_R * dpr * radiusScale;
   const tones = coll? coll.tones.filter(t=> !t.id.startsWith('ed-')) : [];
   const labelFor = (t: Tone) => formatActualLabel(labelMode, t, roots||{}, !!multi);
   const hasG2 = prepared? prepared.hasG2 : false;
 
-  // Grid first
+  // Clear & background + grid
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle='#0d1428';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
   geometry.drawGrid(ctx, cx, cy, canvas.width, canvas.height, cell);
 
   function pushNode(x:number,y:number,r:number,t:Tone,gx?:number,gy?:number){ nodes.push({ x, y, r, tone:t, gx, gy }); }

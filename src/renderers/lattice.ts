@@ -130,8 +130,6 @@ export function mountLattice(canvas: HTMLCanvasElement){
     if(!structuralChanged) redrawCount++;
     if((window as any).__debugLattice){ console.log('[lattice]', structuralChanged?'rebuild':'redraw', { rebuildCount, redrawCount }); }
     const roots = prepared? prepared.roots : ({} as any); const multi = prepared? prepared.multi : false;
-    // Clear & background move into pipeline soon; keep here minimal for now
-    ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0,0,canvas.width,canvas.height); ctx.fillStyle='#0d1428'; ctx.fillRect(0,0,canvas.width,canvas.height);
     const { nodes: builtNodes } = drawPipeline({ ctx, canvas, dpr, zoom, mode, geometry:getGeometry(mode), coll, inputMode, showExtrap, extrapLabelMode, edLabelSteps, labelMode, axisX, axisY, inputSingleGen, inputPairX, inputPairY, inputEdDivisions, inputEdHorizStep, offsetSteps, roots, multi, prepared, active });
     nodes = builtNodes;
     lastCellUsed = BASE_CELL * dpr * zoom;
