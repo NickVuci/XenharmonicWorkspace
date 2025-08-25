@@ -152,7 +152,16 @@ export function drawPipeline(di: DrawInputs): DrawResult {
       for(const id of active){ const n=nodes.find(nn=> nn.tone.id===id); if(n) drawHighlight(ctx,{x:n.x,y:n.y}); }
     }
   } else {
-    for(const id of active){ const n=nodes.find(nn=> nn.tone.id===id); if(n) drawHighlight(ctx,{x:n.x,y:n.y}); }
+    // In replicated single-generator mode (no g2 or Y axis is 'offset'), highlight every occurrence of the active tone id.
+    const replicatedSingle = (!hasG2) || axisY==='offset';
+    if(replicatedSingle){
+      for(const id of active){
+        for(const n of nodes){ if(n.tone.id===id){ drawHighlight(ctx,{x:n.x,y:n.y}); } }
+      }
+    } else {
+      // Multi-generator: highlight first occurrence only (original behavior)
+      for(const id of active){ const n=nodes.find(nn=> nn.tone.id===id); if(n) drawHighlight(ctx,{x:n.x,y:n.y}); }
+    }
   }
 
   return { nodes };
