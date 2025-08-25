@@ -4,6 +4,7 @@ import { computeLabel, getRootsMeta, isMultiGen } from './shared';
 import { extrapolateInterval } from '../domain/extrapolate';
 import { drawLabel, drawHighlight, DOT_BASE_R, drawUnisonDot } from './drawUtil';
 import { GeometryMode, InputMode, LabelSelection, BASE_CELL, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP, OFFSET_MIN, OFFSET_MAX, ED_DIV_MIN, ED_DIV_MAX, ED_HSTEP_MIN, ED_HSTEP_MAX, LABEL_CELL_THRESHOLD } from './lattice/constants';
+import { createLatticeUI } from './lattice/ui';
 
 interface NodeGeom { x:number; y:number; r:number; tone: Tone; gx?:number; gy?:number; }
 
@@ -17,7 +18,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
   let labelMode: 'ratio' | 'cents' = 'ratio';
   let axisX = 'g1';
   let axisY = 'g2';
-  let axisWrap: HTMLDivElement | null = null;
+  // UI state (axis selection handled via UI module now)
   let offsetText = '0'; // integer step reference into generated set when single generator (0 = aligned)
   let offsetSteps = 0;  // parsed integer (can be negative)
   let showExtrap = true; // toggle for displaying extrapolated interval info
@@ -30,143 +31,34 @@ export function mountLattice(canvas: HTMLCanvasElement){
   let inputPairY = 'g2';
   let inputEdDivisions = 12;
   let inputEdHorizStep = 1; // horizontal generator step (in ED steps)
-  let inputWrap: HTMLDivElement | null = null;
 
   const parent = canvas.parentElement || document.body;
-  if(getComputedStyle(parent).position === 'static'){ parent.style.position='relative'; }
-  const ui = document.createElement('div');
-  ui.style.position='absolute'; ui.style.top='6px'; ui.style.right='6px'; ui.style.display='flex'; ui.style.alignItems='center'; ui.style.gap='4px'; ui.style.zIndex='10';
-  ui.innerHTML = `
-    <div style="display:flex;align-items:center;gap:2px;">
-      <button data-act="offset-dec" title="Decrease offset" style="width:20px;height:26px;background:#1a2538;color:#9fc3ff;border:1px solid #33485f;border-radius:4px;cursor:pointer;">▾</button>
-      <input data-act="offset" type="number" step="1" min="-64" max="64" value="0" title="Vertical offset step (only no 2nd generator, 0=center)" style="height:26px;width:52px;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;padding:0 4px;font-size:11px;text-align:center" />
-      <button data-act="offset-inc" title="Increase offset" style="width:20px;height:26px;background:#1a2538;color:#9fc3ff;border:1px solid #33485f;border-radius:4px;cursor:pointer;">▴</button>
-    </div>
-    <button data-act="extrap" style="height:26px;padding:0 6px;background:#1d2b46;color:#cfe6ff;border:1px solid #33485f;border-radius:4px;cursor:pointer;font-size:11px" title="Toggle extrapolated interval grid">Ex</button>
-    <select data-act="label-select" title="Label display mode" style="height:26px;background:#1d2b46;color:#e0f4ff;border:1px solid #33485f;border-radius:4px;font-size:11px;padding:0 4px;min-width:90px;"></select>
-  `;
-  parent.appendChild(ui);
-  // Zoom control stack bottom-right
-  const zoomStack = document.createElement('div');
-  zoomStack.style.cssText = 'position:absolute; right:6px; bottom:6px; display:flex; flex-direction:column-reverse; gap:6px; z-index:12;';
-  zoomStack.innerHTML = `
-    <button data-act="zoom-out" style="width:32px;height:32px;background:#162338;color:#fff;border:1px solid #32475f;border-radius:6px;cursor:pointer;font-size:18px;line-height:1;">−</button>
-    <button data-act="zoom-in" style="width:32px;height:32px;background:#162f50;color:#fff;border:1px solid #365a82;border-radius:6px;cursor:pointer;font-size:18px;line-height:1;">+</button>
-  `;
-  parent.appendChild(zoomStack);
-  // Geometry (lattice type) button above zoom controls
-  const modeBtn = document.createElement('button');
-  modeBtn.dataset.act='mode';
-  modeBtn.textContent='Sq';
-  modeBtn.title='Toggle lattice geometry';
-  modeBtn.style.cssText='position:absolute; right:6px; bottom:82px; width:32px; height:32px; background:#263b5d; color:#fff; border:1px solid #33485f; border-radius:6px; cursor:pointer; font-size:11px; z-index:12; display:flex; align-items:center; justify-content:center;';
-  modeBtn.addEventListener('click', ()=>{ mode = mode===GeometryMode.Square ? GeometryMode.Triangular : GeometryMode.Square; modeBtn.textContent = mode===GeometryMode.Square ? 'Sq' : 'Tri'; requestDraw(); });
-  parent.appendChild(modeBtn);
-  // Input configuration panel
-  function ensureInputPanel(gPrefixes: string[]){
-    if(!inputWrap){
-      inputWrap = document.createElement('div');
-      inputWrap.style.cssText = 'position:absolute; left:6px; top:6px; display:flex; flex-direction:column; gap:4px; background:#101a2a; padding:6px 8px 8px; border:1px solid #2a3b52; border-radius:6px; z-index:11; font:11px sans-serif; color:#c9d8ed; min-width:150px;';
-      inputWrap.innerHTML = `
-        <label style="display:flex;align-items:center;gap:4px;">Mode
-          <select data-act="in-mode" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;">
-            <option value="auto">Auto</option>
-            <option value="single-gen">1 Gen</option>
-            <option value="pair-gen">2 Gens</option>
-            <option value="equal-division">Equal</option>
-          </select>
-        </label>
-        <div data-slot="single-gen" style="display:none;gap:4px;">
-          <label style="display:flex;align-items:center;gap:4px;">Gen
-            <select data-act="in-single-gen" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;"></select>
-          </label>
-        </div>
-        <div data-slot="pair-gen" style="display:none;flex-direction:column;gap:4px;">
-          <label style="display:flex;align-items:center;gap:4px;">X
-            <select data-act="in-pair-x" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;"></select>
-          </label>
-          <label style="display:flex;align-items:center;gap:4px;">Y
-            <select data-act="in-pair-y" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;"></select>
-          </label>
-        </div>
-        <div data-slot="equal-division" style="display:none;flex-direction:column;gap:4px;">
-          <label style="display:flex;align-items:center;gap:4px;">Div
-            <input data-act="in-ed-div" type="number" min="2" max="720" value="12" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;padding:0 4px;" />
-          </label>
-          <label style="display:flex;align-items:center;gap:4px;">H Step
-            <input data-act="in-ed-hstep" type="number" min="1" max="719" value="1" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;padding:0 4px;" />
-          </label>
-        </div>`;
-      parent.appendChild(inputWrap);
-      inputWrap.addEventListener('change', e=>{
-        const el = e.target as HTMLElement;
-        if(!(el instanceof HTMLSelectElement || el instanceof HTMLInputElement)) return;
-        const act = el.getAttribute('data-act');
-        if(act==='in-mode'){ inputMode = el.value as InputMode; syncInputVisibility(); }
-        else if(act==='in-single-gen'){ inputSingleGen = el.value; }
-        else if(act==='in-pair-x'){ inputPairX = el.value; if(inputPairX===inputPairY){ inputPairY = gPrefixes.find(g=> g!==inputPairX) || inputPairY; }
-          fillSelect('in-pair-y', gPrefixes, inputPairY); }
-        else if(act==='in-pair-y'){ inputPairY = el.value; if(inputPairY===inputPairX){ inputPairX = gPrefixes.find(g=> g!==inputPairY) || inputPairX; }
-          fillSelect('in-pair-x', gPrefixes, inputPairX); }
-    else if(act==='in-ed-div'){ const v=parseInt(el.value,10); if(isFinite(v)&&v>=ED_DIV_MIN){ inputEdDivisions = Math.min(Math.max(ED_DIV_MIN,v), ED_DIV_MAX); } }
-  else if(act==='in-ed-hstep'){ const v=parseInt(el.value,10); if(isFinite(v)&&v>=ED_HSTEP_MIN){ inputEdHorizStep = Math.min(Math.max(ED_HSTEP_MIN,v), Math.max(ED_HSTEP_MIN, inputEdDivisions-1)); (el as HTMLInputElement).value = String(inputEdHorizStep); } }
-        requestDraw();
-      });
-    }
-    // Fill selects
-    fillSelect('in-single-gen', gPrefixes, inputSingleGen);
-    fillSelect('in-pair-x', gPrefixes, inputPairX);
-    fillSelect('in-pair-y', gPrefixes.filter(g=> g!==inputPairX) , inputPairY===inputPairX? (gPrefixes.find(g=> g!==inputPairX)||gPrefixes[0]):inputPairY);
-    syncInputVisibility();
-  }
-  function fillSelect(act: string, opts: string[], current: string){
-    if(!inputWrap) return; const sel = inputWrap.querySelector<HTMLSelectElement>(`[data-act="${act}"]`); if(!sel) return;
-    sel.innerHTML = opts.map(o=> `<option value="${o}" ${o===current?'selected':''}>${o}</option>`).join('');
-  }
-  function syncInputVisibility(){
-    if(!inputWrap) return;
-    const show = (slot: string, cond: boolean)=>{ const el = inputWrap!.querySelector<HTMLDivElement>(`[data-slot="${slot}"]`); if(el) el.style.display = cond? (slot==='pair-gen'?'flex':'block') : 'none'; };
-    show('single-gen', inputMode==='single-gen');
-    show('pair-gen', inputMode==='pair-gen');
-    show('equal-division', inputMode==='equal-division');
-  }
+  const uiHandles = createLatticeUI(parent, {
+    mode,
+    inputMode,
+    inputSingleGen,
+    inputPairX,
+    inputPairY,
+    inputEdDivisions,
+    inputEdHorizStep,
+    showExtrap,
+    labelSelection: 'ratio',
+    offsetSteps,
+  }, {
+    onZoom: dir=>{ if(dir==='in') zoom = Math.min(ZOOM_MAX, zoom*ZOOM_STEP); else zoom = Math.max(ZOOM_MIN, zoom/ZOOM_STEP); requestDraw(); },
+    onToggleGeometry: ()=>{ mode = mode===GeometryMode.Square? GeometryMode.Triangular : GeometryMode.Square; uiHandles.setGeometryMode(mode); requestDraw(); },
+    onToggleExtrap: ()=>{ showExtrap = !showExtrap; uiHandles.setExtrapActive(showExtrap); requestDraw(); },
+    onOffsetChange: v=>{ offsetText=String(v); parseOffset(); requestDraw(); },
+    onLabelSelection: v=>{ applyLabelSelection(v); requestDraw(); },
+    onInputModeChange: m=>{ inputMode = m; requestDraw(); },
+    onSingleGenChange: g=>{ inputSingleGen=g; requestDraw(); },
+    onPairChange: (x,y)=>{ inputPairX=x; inputPairY=y; requestDraw(); },
+    onEqualDivChange: (div,hs)=>{ if(isFinite(div)&&div>=ED_DIV_MIN){ inputEdDivisions=Math.min(Math.max(ED_DIV_MIN,div),ED_DIV_MAX); } if(isFinite(hs)&&hs>=ED_HSTEP_MIN){ inputEdHorizStep=Math.min(Math.max(ED_HSTEP_MIN,hs), Math.max(ED_HSTEP_MIN,inputEdDivisions-1)); } requestDraw(); },
+    onAxesChange: (ax,ay)=>{ axisX=ax; axisY=ay; requestDraw(); }
+  });
+  // (Legacy input panel functions removed; handled by uiHandles)
 
-  function ensureAxisSelectors(gPrefixes: string[]){
-    const need = gPrefixes.length > 2;
-    if(!need){ if(axisWrap){ axisWrap.style.display='none'; } return; }
-    if(!axisWrap){
-      axisWrap = document.createElement('div');
-      axisWrap.style.cssText = 'position:absolute; top:40px; right:6px; display:flex; flex-direction:column; gap:4px; background:#101a2b; padding:6px 8px; border:1px solid #2a3b52; border-radius:6px; z-index:11; backdrop-filter:blur(4px);';
-      axisWrap.innerHTML = `
-        <label style="display:flex;align-items:center;gap:4px;font:11px sans-serif;color:#b7c9e6;">X
-          <select data-act="axis-x" style="background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;"></select>
-        </label>
-        <label style="display:flex;align-items:center;gap:4px;font:11px sans-serif;color:#b7c9e6;">Y
-          <select data-act="axis-y" style="background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;"></select>
-        </label>`;
-      parent.appendChild(axisWrap);
-      axisWrap.addEventListener('change', e=>{
-        const sel = e.target as HTMLSelectElement;
-        if(sel.getAttribute('data-act')==='axis-x'){ axisX = sel.value; if(axisX===axisY){ axisY = gPrefixes.find(g=> g!==axisX) || axisY; } }
-        else if(sel.getAttribute('data-act')==='axis-y'){ axisY = sel.value; if(axisY===axisX){ axisX = gPrefixes.find(g=> g!==axisY) || axisX; } }
-        refreshAxisSelects(gPrefixes);
-        requestDraw();
-      });
-    }
-    axisWrap.style.display='flex';
-    refreshAxisSelects(gPrefixes);
-  }
-
-  function refreshAxisSelects(gPrefixes: string[]){
-    if(!axisWrap) return;
-  const sx = axisWrap.querySelector('select[data-act="axis-x"]') as HTMLSelectElement | null;
-  const sy = axisWrap.querySelector('select[data-act="axis-y"]') as HTMLSelectElement | null;
-    // Preserve current selections if still present, else default
-    if(!gPrefixes.includes(axisX)) axisX = gPrefixes[0];
-    if(!gPrefixes.includes(axisY) || axisY===axisX){ axisY = gPrefixes.find(g=> g!==axisX) || gPrefixes[0]; }
-  const mkOpts = (sel: HTMLSelectElement | null, current: string)=>{ if(!sel) return; sel.innerHTML = gPrefixes.map(g=> `<option value="${g}" ${g===current? 'selected':''}>${g}</option>`).join(''); };
-  mkOpts(sx, axisX); mkOpts(sy, axisY);
-  }
+  // Axis selectors handled in UI module
 
   function parseOffset(){
     const v = parseInt(offsetText,10);
@@ -175,33 +67,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
   }
   parseOffset();
 
-  ui.addEventListener('click', e=>{
-    const b = (e.target as HTMLElement).closest('button'); if(!b) return;
-    const act = b.getAttribute('data-act');
-  if(act==='zoom-in'){ zoom = Math.min(ZOOM_MAX, zoom * ZOOM_STEP); requestDraw(); }
-  else if(act==='zoom-out'){ zoom = Math.max(ZOOM_MIN, zoom / ZOOM_STEP); requestDraw(); }
-  else if(act==='mode'){ mode = mode===GeometryMode.Square ? GeometryMode.Triangular : GeometryMode.Square; (b as HTMLButtonElement).textContent = mode===GeometryMode.Square ? 'Sq' : 'Tri'; requestDraw(); }
-  else if(act==='offset-inc'){ const inp = ui.querySelector<HTMLInputElement>('input[data-act="offset"]'); if(inp){ inp.value = String(parseInt(inp.value||'0',10)+1); offsetText=inp.value; parseOffset(); requestDraw(); } }
-  else if(act==='offset-dec'){ const inp = ui.querySelector<HTMLInputElement>('input[data-act="offset"]'); if(inp){ inp.value = String(parseInt(inp.value||'0',10)-1); offsetText=inp.value; parseOffset(); requestDraw(); } }
-  // removed old labelmode button
-  else if(act==='extrap'){ showExtrap = !showExtrap; (b as HTMLButtonElement).style.opacity = showExtrap ? '1' : '0.45'; requestDraw(); }
-  // removed extrap-labelmode & ed-steps buttons
-  });
-  // Delegate clicks from zoom stack
-  parent.addEventListener('click', e=>{
-    const b = (e.target as HTMLElement).closest('button[data-act="zoom-in"],button[data-act="zoom-out"]');
-    if(!b) return; // already handled in main listener if inside ui
-    const act = b.getAttribute('data-act');
-  if(act==='zoom-in'){ zoom = Math.min(ZOOM_MAX, zoom * ZOOM_STEP); requestDraw(); }
-  else if(act==='zoom-out'){ zoom = Math.max(ZOOM_MIN, zoom / ZOOM_STEP); requestDraw(); }
-  });
-  ui.addEventListener('change', e=>{
-    const target = e.target as HTMLElement;
-    const inp = target.closest('input[data-act="offset"]') as HTMLInputElement | null;
-    if(inp){ offsetText = inp.value.trim() || '0'; parseOffset(); requestDraw(); return; }
-    const sel = target.closest('select[data-act="label-select"]') as HTMLSelectElement | null;
-  if(sel){ applyLabelSelection(sel.value as LabelSelection); requestDraw(); }
-  });
+  // (Event listeners removed; UI module callbacks drive state)
 
   function applyLabelSelection(val: LabelSelection){
     if(inputMode==='equal-division'){
@@ -223,7 +89,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
   }
 
   function updateLabelDropdown(effectiveHasG2:boolean){
-    const sel = ui.querySelector<HTMLSelectElement>('select[data-act="label-select"]'); if(!sel) return;
+  const sel = uiHandles.root.querySelector<HTMLSelectElement>('select[data-act="label-select"]'); if(!sel) return;
     let opts: {v:string; t:string;}[] = [];
     if(inputMode==='equal-division'){
       opts = [
@@ -273,13 +139,23 @@ export function mountLattice(canvas: HTMLCanvasElement){
     if(!coll && inputMode!== 'equal-division') return; // allow equal-division lattice without external collection
   const tones = coll? coll.tones.filter(t=> !t.id.startsWith('ed-')) : [];
   const hasG2 = tones.some(t=> t.id.startsWith('g2-'));
-  const offsetInp = ui.querySelector<HTMLInputElement>('input[data-act="offset"]')!;
-  offsetInp.style.display = hasG2 ? 'none' : '';
+  uiHandles.setOffsetVisible(!hasG2);
   if(!hasG2) parseOffset();
   // Gather generator prefixes
   const gPrefixes = Array.from(new Set(tones.map(t=> t.id.split('-')[0]).filter(p=> /^g\d+$/.test(p)))).sort((a,b)=> parseInt(a.slice(1),10)-parseInt(b.slice(1),10));
-  ensureAxisSelectors(gPrefixes);
-  ensureInputPanel(gPrefixes);
+  uiHandles.updateAxisSelectors(gPrefixes, axisX, axisY);
+  uiHandles.updateInputPanel(gPrefixes, {
+    mode,
+    inputMode,
+    inputSingleGen,
+    inputPairX,
+    inputPairY,
+    inputEdDivisions,
+    inputEdHorizStep,
+    showExtrap,
+    labelSelection: 'ratio',
+    offsetSteps,
+  });
 
     const cx = canvas.width/2; const cy = canvas.height/2;
     const sqrt3 = Math.sqrt(3);
@@ -590,5 +466,5 @@ export function mountLattice(canvas: HTMLCanvasElement){
   const offOn = on('tone/noteOn', ({ id })=>{ active.add(id); requestDraw(); });
   const offOff = on('tone/noteOff', ({ id })=>{ active.delete(id); requestDraw(); });
   resize(); requestDraw();
-  return ()=>{ offScale(); offSel(); offOn(); offOff(); cancelAnimationFrame(raf); window.removeEventListener('resize', resize); try{ ui.remove(); }catch{} };
+  return ()=>{ offScale(); offSel(); offOn(); offOff(); cancelAnimationFrame(raf); window.removeEventListener('resize', resize); uiHandles.destroy(); };
 }

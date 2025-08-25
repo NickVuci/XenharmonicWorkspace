@@ -252,3 +252,89 @@ Manual matrix (minimal set):
 
 ---
 Prepared for execution. Proceed with Phase 1 once approved.
+
+## Validation
+This section codifies required validation for each phase. Do not advance to the next phase until all Exit Criteria are satisfied. For quick reference each phase lists: Preconditions, Automated Checks, Manual Smoke, Exit Criteria, and a Regression Guard.
+
+### Phase 1 – Constants & Enums
+Preconditions: Original `lattice.ts` intact; only adding `constants.ts`.
+Automated: TypeScript build passes; grep shows `BASE_CELL` used and literal `70` not present in logic; no new linter errors.
+Manual: Open lattice view; exercise zoom, geometry toggle, label dropdown; confirm no functional change.
+Exit: Zero behavioral diff; build clean.
+Regression Guard: Future constants additions avoid reintroducing literals.
+
+### Phase 2 – UI Extraction
+Preconditions: Phase 1 merged; new `ui.ts` introduced.
+Automated: Build passes; single instance of label select & zoom buttons (assert by querying DOM count in a debug snippet if desired).
+Manual: Verify every control (zoom ±, geometry toggle, extrap toggle, offset ±, label selection, input mode switch, axis selectors, equal-division inputs). Unmount/remount (navigate away/back) leaves no orphan UI nodes.
+Exit: Parity with legacy; no duplicate event firing.
+Regression Guard: All future state changes use UI handle setters, not direct DOM mutation.
+
+### Phase 3 – Geometry Backend
+Preconditions: UI module stable; geometry math still inline prior to change.
+Automated: Add small dev assertion comparing `project` outputs for sample (gx,gy) against pre-change snapshot; build passes.
+Manual: Visual compare square vs triangular layouts (screenshot diff optional); grid lines align with node positions.
+Exit: No position drift; grid drawing only via backend.
+Regression Guard: No stray geometry formulas remain in main file after migration.
+
+### Phase 4 – Data & Caching Layer
+Preconditions: Geometry abstraction complete.
+Automated: Log cache hits/misses; repeated zooms produce redraw-only (no rebuild) after first frame; build passes.
+Manual: Rapid zoom / label changes show no stale nodes or flicker; toggling extrap / equal division triggers rebuild exactly once per change.
+Exit: Distinct `needsRebuild` vs `needsRedraw` logic works; performance improved or unchanged.
+Regression Guard: Any new structural state updates cache key; add assertion in dev mode if key fields missing.
+
+### Phase 5 – Label Strategy
+Preconditions: Data layer stable; existing label selection imperative code present pre-change.
+Automated: Strategy map keys exhaustively cover `LabelSelection` union (TypeScript exhaustive check). Each formatter returns a string under diverse mock contexts.
+Manual: Cycle all label modes under: (actual only, extrap on, equal division). Confirm dropdown filtering (e.g., extrap-only labels disappear when extrap disabled).
+Exit: Adding/removing labels now table-driven; no runtime errors.
+Regression Guard: Adding a new label mode requires union + map entry or compile fails.
+
+### Phase 6 – Interaction & Triad Plugin
+Preconditions: Label strategy live.
+Automated: Instrument pointer events to count noteOn/noteOff calls—single click = 1, triad region click = 3 in triangular mode.
+Manual: Sustain behavior matches line/circle; triads still trigger correctly; axis / mode switching does not break playback.
+Exit: Unified pointer controller in place; triad functionality intact.
+Regression Guard: Future draw changes keep hit test coordinate projection consistent.
+
+### Phase 7 – Drawing Pipeline Modularization
+Preconditions: Interaction unified; still using older drawing code before change.
+Automated: Layer order check (grid before nodes before labels); build passes; optional pixel sample test for a known coordinate.
+Manual: Full matrix visual parity: geometry (square/triangular) × input modes × extrap toggle × label modes.
+Exit: Modular `draw` yields identical visuals; no performance regression.
+Regression Guard: New features hook in via pipeline stages, not ad‑hoc in mount.
+
+### Phase 8 – Performance & Pan/Zoom Enhancements
+Preconditions: Modular draw established.
+Automated: Profile frame time before/after (target <12ms for ~800 nodes); clamp triggers warning when node count exceeds threshold.
+Manual: Pan + wheel zoom smooth; labels hide below threshold and return; large ranges do not freeze UI.
+Exit: Performance meets or exceeds baseline; no instability.
+Regression Guard: Dirty flag discipline maintained (no forced rebuild loops).
+
+### Phase 9 – Types & Documentation
+Preconditions: Functional refactor complete.
+Automated: Type check passes with no unintended `any`; generated docs (or inline JSDoc) present for public interfaces.
+Manual: Quick read-through of `labels.ts`, `data.ts`, `geometry.ts` clarifies responsibilities.
+Exit: Clear types; documentation synced with actual exports.
+Regression Guard: New modules adhere to documented contracts.
+
+### Phase 10 – Legacy File Slimming
+Preconditions: All new modules operating; old monolithic code unused.
+Automated: Build passes after replacing `lattice.ts` body with thin re-export; dead code scan for orphaned helpers.
+Manual: Lattice still mounts and functions end-to-end.
+Exit: LOC reduction target (≥40%) achieved; only public mount API remains in entry file.
+Regression Guard: Future edits occur in modular files; leave comment header guiding contributors.
+
+### Cross-Phase Regression Checklist
+- Mount/unmount always cleans DOM & event listeners (memory). 
+- Label dropdown never presents modes invalid for current context (ED vs non-ED, extrap toggles). 
+- Triad detection constrained to triangular geometry. 
+- Cache key updated whenever structural inputs change (generators, axes, equal-division settings, extrap flag, geometry mode). 
+- No direct DOM queries inside draw loop post Phase 4. 
+- Debug mode (`window.__debugLattice`) logs rebuild vs redraw decisions.
+
+### Quick Automation Ideas (Optional Later)
+- Add a lightweight dev-only script that instantiates lattice in headless canvas, runs through a scripted set of state transitions, and asserts rebuild/redraw counters.
+- Provide a screenshot test harness capturing PNG hashes for representative configurations pre/post changes.
+
