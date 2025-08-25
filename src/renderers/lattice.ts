@@ -417,7 +417,16 @@ export function mountLattice(canvas: HTMLCanvasElement){
               }
               drawLabel(ctx,{ x, y: y-(drawR+6), text, color: isActual? '#ecf6ff':'#c7d8e9', baseline:'middle'});
             }
-            if(isActual && tone){ nodes.push({ x, y, r: drawR+2, tone, gx, gy }); }
+            if(isActual && tone){
+              nodes.push({ x, y, r: drawR+2, tone, gx, gy });
+            } else if(showExtrap){
+              // Synthesize extrapolated playable tone
+              const centsAbs = intervalInfo.posCents;
+              const rootFreq = coll.tones.find(t=> t.id==='0')?.freqHz || 440;
+              const freqHz = rootFreq * Math.pow(2, centsAbs/1200);
+              const synth: Tone = { id:`x-${gx}_${gy}`, index:0, posCents:centsAbs, cents:centsAbs, freqHz };
+              nodes.push({ x, y, r: drawR+2, tone: synth, gx, gy });
+            }
           }
         }
       } else {
