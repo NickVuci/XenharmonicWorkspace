@@ -1,11 +1,12 @@
 import type { ToneCollection, Tone } from '../core/tuning';
 import { on, emit } from '../bus';
-import { computeLabel, getRootsMeta, isMultiGen } from './shared';
+import { computeLabel } from './shared';
 import { extrapolateInterval } from '../domain/extrapolate';
 import { drawLabel, drawHighlight, DOT_BASE_R, drawUnisonDot } from './drawUtil';
 import { GeometryMode, InputMode, LabelSelection, BASE_CELL, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP, OFFSET_MIN, OFFSET_MAX, ED_DIV_MIN, ED_DIV_MAX, ED_HSTEP_MIN, ED_HSTEP_MAX, LABEL_CELL_THRESHOLD } from './lattice/constants';
 import { createLatticeUI } from './lattice/ui';
 import { getGeometry } from './lattice/geometry';
+import { prepareToneData, buildExtrapGrid, buildSingleGen, buildEqualDivision } from './lattice/data';
 
 interface NodeGeom { x:number; y:number; r:number; tone: Tone; gx?:number; gy?:number; }
 
@@ -16,6 +17,13 @@ export function mountLattice(canvas: HTMLCanvasElement){
   let mode: GeometryMode = GeometryMode.Square;
   let zoom = 1;
   let nodes: NodeGeom[] = [];
+  // Structural vs visual change tracking (Phase 4)
+  let prevStructuralKey = '';
+  let rebuildCount = 0;
+  let redrawCount = 0;
+  const debugEnvelope = { get rebuilds(){ return rebuildCount; }, get redraws(){ return redrawCount; } };
+  // Expose lightweight debug handle if enabled globally
+  try { (window as any).__latticeDebug = debugEnvelope; } catch {}
   let labelMode: 'ratio' | 'cents' = 'ratio';
   let axisX = 'g1';
   let axisY = 'g2';
@@ -133,17 +141,18 @@ export function mountLattice(canvas: HTMLCanvasElement){
   let raf = 0; function requestDraw(){ cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); }
 
   function draw(){
-    const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d')!;
     ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0,0,canvas.width,canvas.height);
     ctx.fillStyle = '#0d1428'; ctx.fillRect(0,0,canvas.width,canvas.height);
     nodes = [];
     if(!coll && inputMode!== 'equal-division') return; // allow equal-division lattice without external collection
   const tones = coll? coll.tones.filter(t=> !t.id.startsWith('ed-')) : [];
-  const hasG2 = tones.some(t=> t.id.startsWith('g2-'));
+  const prepared = prepareToneData(coll);
+  const hasG2 = prepared? prepared.hasG2 : false;
   uiHandles.setOffsetVisible(!hasG2);
   if(!hasG2) parseOffset();
   // Gather generator prefixes
-  const gPrefixes = Array.from(new Set(tones.map(t=> t.id.split('-')[0]).filter(p=> /^g\d+$/.test(p)))).sort((a,b)=> parseInt(a.slice(1),10)-parseInt(b.slice(1),10));
+  const gPrefixes = prepared? prepared.generatorPrefixes : [];
   uiHandles.updateAxisSelectors(gPrefixes, axisX, axisY);
   uiHandles.updateInputPanel(gPrefixes, {
     mode,
@@ -164,7 +173,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
   geom.drawGrid(ctx, cx, cy, canvas.width, canvas.height, cell);
 
     // Prepare nodes
-  const roots = coll? getRootsMeta(coll) : {} as any; const multi = coll? isMultiGen(coll) : false;
+  const roots = prepared? prepared.roots : ({} as any); const multi = prepared? prepared.multi : false;
     const r = DOT_BASE_R * dpr * Math.min(1.6, Math.max(0.55, cell/70));
     nodes = [];
     const labelFor = (t: Tone) => {
@@ -192,183 +201,137 @@ export function mountLattice(canvas: HTMLCanvasElement){
       effectiveHasG2 = false; // treat as single linear sequence
       effectiveSingleGen = 'ed';
     }
+    // Build structural key (excludes zoom & geometry to allow redraw-only classification)
+    const collSig = coll ? (coll.tones.length+':' + (coll.tones[0]?.id||'') + ':' + (coll.tones[coll.tones.length-1]?.id||'')) : 'none';
+    const structuralKey = [
+      collSig,
+      inputMode,
+      effectiveHasG2?'g2':'g1',
+      pairGX, pairGY,
+      axisX, axisY,
+      showExtrap?'ex1':'ex0',
+      inputSingleGen,
+      inputPairX, inputPairY,
+      inputEdDivisions, inputEdHorizStep,
+      offsetSteps,
+      extrapLabelMode, edLabelSteps?'eds1':'eds0'
+    ].join('|');
+    const structuralChanged = structuralKey !== prevStructuralKey;
+    if(structuralChanged){ prevStructuralKey = structuralKey; rebuildCount++; }
+    else { redrawCount++; }
+    if((window as any).__debugLattice && structuralChanged){
+      // eslint-disable-next-line no-console
+      console.log('[lattice] rebuild', { rebuildCount, redrawCount, structuralKey });
+    } else if((window as any).__debugLattice){
+      // eslint-disable-next-line no-console
+      console.log('[lattice] redraw', { rebuildCount, redrawCount });
+    }
+
     if(effectiveHasG2){
       updateLabelDropdown(true);
       const pairMode = (gPrefixes.length > 2);
       const usePairSelection = inputMode==='pair-gen' || (pairMode && inputMode==='auto');
-  if(showExtrap && coll){
-        // Build maps for actual tone chains on selected axes (for playability & highlighting)
-        const rootsMeta = roots;
-        const mapX = new Map<number, Tone>();
-        const mapY = new Map<number, Tone>();
-        let unison: Tone | undefined = tones.find(t=> t.id==='0');
-        for(const t of tones){
-          if(t.id==='0') continue;
-            const [pref, stepStr] = t.id.split('-');
-            if(!/^g\d+$/.test(pref)) continue;
-            if(usePairSelection && pref!==pairGX && pref!==pairGY) continue;
-            const stepVal = parseInt(stepStr||'0',10)||0;
-            const rootShift = rootsMeta[pref] || 0;
-            const rel = stepVal - rootShift;
-            if(pref===pairGX) mapX.set(rel, t);
-            else if(pref===pairGY) mapY.set(rel, t);
-        }
-        // Determine lattice bounds (# cells) to cover visible canvas
+      if(coll){
         const Nx = Math.ceil(canvas.width / (2*cell)) + 2;
         const Ny = Math.ceil(canvas.height / (2*cell)) + 2;
-        for(let gy=-Ny; gy<=Ny; gy++){
-          for(let gx=-Nx; gx<=Nx; gx++){
-            // Skip far off-screen earlier to save work (approx by projected positions)
+        const rootFreq = coll.tones.find(t=> t.id==='0')?.freqHz || 440;
+        if(showExtrap){
+          const grid = buildExtrapGrid({ coll, prepared: prepared!, pairGX, pairGY, usePairSelection, showExtrap, Nx, Ny, rootFreq, extrapolateInterval });
+          for(const g of grid){
+            const { xUnits, yUnits } = geom.project(g.gx, g.gy);
+            const x = cx + xUnits*cell; const y = cy - yUnits*cell;
+            if(x < -r || x > canvas.width + r || y < -r || y > canvas.height + r) continue;
+            const drawR = g.isActual ? r : r*0.55;
+            ctx.beginPath(); ctx.arc(x,y,drawR,0,Math.PI*2);
+            ctx.fillStyle = g.isActual ? '#d8e9fa' : '#8ba0b4';
+            ctx.fill(); ctx.strokeStyle = g.isActual? '#1a2533' : '#1a2330'; ctx.lineWidth=1; ctx.stroke();
+            if(cell>LABEL_CELL_THRESHOLD && g.interval){
+              let text='';
+              const info = g.interval;
+              switch(extrapLabelMode){
+                case 'ratio': text = info.ratio? `${info.ratio.n}/${info.ratio.d}` : (Math.round(info.posCents*100)/100)+'c'; break;
+                case 'cents': text = (Math.round(info.posCents*100)/100)+'c'; break;
+                case 'coords': text = `${g.gx},${g.gy}`; break;
+                case 'ratio+coords': { const base = info.ratio? `${info.ratio.n}/${info.ratio.d}` : (Math.round(info.posCents*100)/100)+'c'; text = base + ` @${g.gx},${g.gy}`; } break;
+                case 'fullratio': text = info.ratio? `${info.ratio.n}/${info.ratio.d}` : (Math.round(info.posCents*100)/100)+'c'; break;
+              }
+              drawLabel(ctx,{ x, y: y-(drawR+6), text, color: g.isActual? '#ecf6ff':'#c7d8e9', baseline:'middle'});
+            }
+            nodes.push({ x, y, r: drawR+2, tone: g.tone, gx: g.gx, gy: g.gy });
+          }
+        } else {
+          // Only actual generator tones (filtered by pair selection if active)
+          for(const t of tones){
+            if(t.id==='0'){
+              const x = cx; const y = cy; drawUnisonDot(ctx,{x,y,r}); if(cell>55){ drawLabel(ctx,{x, y: y-(r+6), text: labelFor(t), color:'#d4e6ff', baseline:'middle'}); } nodes.push({ x, y, r: r+2, tone: t, gx:0, gy:0 }); continue;
+            }
+            const [prefix, stepStr] = t.id.split('-');
+            if(!/^g\d+$/.test(prefix)) continue;
+            if(pairMode && prefix!==axisX && prefix!==axisY) continue;
+            const stepVal = parseInt(stepStr||'0',10)||0;
+            const rootShift = roots[prefix] || 0;
+            const rel = stepVal - rootShift;
+            let gx=0, gy=0;
+            if(pairMode){ if(prefix===axisX){ gx = rel; gy = 0; } else if(prefix===axisY){ gx=0; gy=rel; } }
+            else { if(prefix==='g1') gx=rel; else if(prefix==='g2') gy=rel; else gx=rel; }
             const { xUnits, yUnits } = geom.project(gx, gy);
             const x = cx + xUnits*cell; const y = cy - yUnits*cell;
             if(x < -r || x > canvas.width + r || y < -r || y > canvas.height + r) continue;
-            const intervalInfo = extrapolateInterval(coll, gx, gy, pairGX, pairGY);
-            if(!intervalInfo) continue;
-            // Determine if this lattice point corresponds to an actual provided tone
-            let tone: Tone | undefined;
-            if(gx===0 && gy===0 && unison){ tone = unison; }
-            else if(gy===0){ tone = mapX.get(gx); }
-            else if(gx===0){ tone = mapY.get(gy); }
-            const isActual = !!tone;
-            const drawR = isActual ? r : r*0.55;
-            ctx.beginPath(); ctx.arc(x,y,drawR,0,Math.PI*2);
-            ctx.fillStyle = isActual ? '#d8e9fa' : '#8ba0b4';
-            ctx.fill(); ctx.strokeStyle = isActual? '#1a2533' : '#1a2330'; ctx.lineWidth=1; ctx.stroke();
-            if(cell>LABEL_CELL_THRESHOLD){
-              let text: string;
-              switch(extrapLabelMode){
-                case 'ratio':
-                  text = intervalInfo.ratio? `${intervalInfo.ratio.n}/${intervalInfo.ratio.d}` : (Math.round(intervalInfo.posCents*100)/100)+'c';
-                  break;
-                case 'cents':
-                  text = (Math.round(intervalInfo.posCents*100)/100)+'c';
-                  break;
-                case 'coords':
-                  text = `${gx},${gy}`;
-                  break;
-                case 'ratio+coords':
-                  { const base = intervalInfo.ratio? `${intervalInfo.ratio.n}/${intervalInfo.ratio.d}` : (Math.round(intervalInfo.posCents*100)/100)+'c'; text = base + ` @${gx},${gy}`; }
-                  break;
-                case 'fullratio':
-                  text = intervalInfo.ratio? `${intervalInfo.ratio.n}/${intervalInfo.ratio.d}` : (Math.round(intervalInfo.posCents*100)/100)+'c';
-                  break;
-              }
-              drawLabel(ctx,{ x, y: y-(drawR+6), text, color: isActual? '#ecf6ff':'#c7d8e9', baseline:'middle'});
-            }
-            if(isActual && tone){
-              nodes.push({ x, y, r: drawR+2, tone, gx, gy });
-            } else if(showExtrap){
-              // Synthesize extrapolated playable tone
-              const centsAbs = intervalInfo.posCents;
-              const rootFreq = coll.tones.find(t=> t.id==='0')?.freqHz || 440;
-              const freqHz = rootFreq * Math.pow(2, centsAbs/1200);
-              const synth: Tone = { id:`x-${gx}_${gy}`, index:0, posCents:centsAbs, cents:centsAbs, freqHz };
-              nodes.push({ x, y, r: drawR+2, tone: synth, gx, gy });
-            }
+            ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2);
+            ctx.fillStyle = prefix==='g1'? '#7aa2ff' : (prefix==='g2'? '#ffb37a' : '#9fb0c9');
+            ctx.fill(); ctx.strokeStyle='#17202e'; ctx.lineWidth=1.1; ctx.stroke();
+            if(cell>LABEL_CELL_THRESHOLD){ drawLabel(ctx,{ x, y: y-(r+6), text: labelFor(t), color:'#d4e6ff', baseline:'middle'}); }
+            nodes.push({ x, y, r: r+2, tone: t, gx, gy });
           }
-        }
-      } else {
-        // Original rendering of only provided generator tones
-        for(const t of tones){
-          if(t.id==='0'){
-            const x = cx; const y = cy; drawUnisonDot(ctx,{x,y,r}); if(cell>55){ drawLabel(ctx,{x, y: y-(r+6), text: labelFor(t), color:'#d4e6ff', baseline:'middle'}); } nodes.push({ x, y, r: r+2, tone: t, gx:0, gy:0 }); continue;
-          }
-          const [prefix, stepStr] = t.id.split('-');
-          if(!/^g\d+$/.test(prefix)) continue;
-          if(pairMode && prefix!==axisX && prefix!==axisY) continue; // show only selected pair when >2
-          const stepVal = parseInt(stepStr||'0',10)||0;
-          const rootShift = roots[prefix] || 0;
-          const rel = stepVal - rootShift;
-          let gx=0, gy=0;
-          if(pairMode){
-            if(prefix===axisX){ gx = rel; gy = 0; }
-            else if(prefix===axisY){ gx = 0; gy = rel; }
-          } else {
-            if(prefix==='g1') gx = rel; else if(prefix==='g2') gy = rel; else gx = rel;
-          }
-          const { xUnits, yUnits } = geom.project(gx, gy);
-          const x = cx + xUnits*cell; const y = cy - yUnits*cell;
-          if(x < -r || x > canvas.width + r || y < -r || y > canvas.height + r) continue;
-          ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2);
-          ctx.fillStyle = prefix==='g1'? '#7aa2ff' : (prefix==='g2'? '#ffb37a' : '#9fb0c9');
-          ctx.fill(); ctx.strokeStyle='#17202e'; ctx.lineWidth=1.1; ctx.stroke();
-          if(cell>LABEL_CELL_THRESHOLD){ drawLabel(ctx,{ x, y: y-(r+6), text: labelFor(t), color:'#d4e6ff', baseline:'middle'}); }
-          nodes.push({ x, y, r: r+2, tone: t, gx, gy });
         }
       }
   } else if(inputMode==='equal-division') {
       updateLabelDropdown(false);
       // Independent equal-division lattice (can exist without external collection)
-      const period = 1200; // fixed octave period
-  const rootFreq = coll? (coll.tones.find(t=> t.id==='0') || coll.tones[0]).freqHz : 440;
-      const stepCents = period / inputEdDivisions;
-      // Build canonical tones for one period to enable playback mapping
-      const edTones: Tone[] = [];
-      for(let k=0;k<inputEdDivisions;k++){
-        const pos = k * stepCents; const freqHz = rootFreq * Math.pow(2, pos/1200);
-        edTones.push({ id:`ed-${k}`, index:k, posCents:pos, cents:pos, freqHz });
-      }
-      const edMap = new Map<number,Tone>(); for(const t of edTones) edMap.set(t.index,t);
+      const rootFreq = coll? (coll.tones.find(t=> t.id==='0') || coll.tones[0]).freqHz : 440;
       const Nx = Math.ceil(canvas.width / (2*cell)) + 2;
       const Ny = Math.ceil(canvas.height / (2*cell)) + 2;
       const rUni = DOT_BASE_R * dpr * Math.min(1.6, Math.max(0.55, cell/70));
-      for(let gy=-Ny; gy<=Ny; gy++){
-        for(let gx=-Nx; gx<=Nx; gx++){
-          // horizontal generator step scaling + offset mixing
-          const gxh = gx*inputEdHorizStep + gy*offsetSteps; // horizontal contribution in steps
-          const totalSteps = gxh + gy; // combine with vertical primitive step (size 1)
-          const posWrapped = ((totalSteps % inputEdDivisions)+inputEdDivisions)%inputEdDivisions;
-          const posCents = posWrapped * stepCents;
-          const { xUnits, yUnits } = geom.project(gx, gy);
-          const x = cx + xUnits*cell; const y = cy - yUnits*cell;
-          if(x < -rUni || x > canvas.width + rUni || y < -rUni || y > canvas.height + rUni) continue;
-          ctx.beginPath(); ctx.arc(x,y,rUni,0,Math.PI*2);
-          ctx.fillStyle = '#b8cee3'; ctx.fill(); ctx.strokeStyle='#142132'; ctx.lineWidth=1; ctx.stroke();
-          if(cell>LABEL_CELL_THRESHOLD){
-            let text='';
-            if(edLabelSteps){
-              text = String(posWrapped);
-            } else {
-              switch(extrapLabelMode){
-                case 'ratio':
-                case 'fullratio':
-                case 'cents':
-                  text = (Math.round(posCents*100)/100)+'c'; break;
-                case 'coords':
-                  text = `${gx},${gy}`; break;
-                case 'ratio+coords':
-                  text = (Math.round(posCents*100)/100)+'c@'+gx+','+gy; break;
-              }
+      const edNodes = buildEqualDivision({ coll, divisions: inputEdDivisions, horizStep: inputEdHorizStep, offsetSteps, Nx, Ny, rootFreq });
+      for(const nRaw of edNodes){
+        const { xUnits, yUnits } = geom.project(nRaw.gx, nRaw.gy);
+        const x = cx + xUnits*cell; const y = cy - yUnits*cell;
+        if(x < -rUni || x > canvas.width + rUni || y < -rUni || y > canvas.height + rUni) continue;
+        ctx.beginPath(); ctx.arc(x,y,rUni,0,Math.PI*2);
+        ctx.fillStyle = '#b8cee3'; ctx.fill(); ctx.strokeStyle='#142132'; ctx.lineWidth=1; ctx.stroke();
+        if(cell>LABEL_CELL_THRESHOLD){
+          let text='';
+          if(edLabelSteps){ text = String(nRaw.wrappedIndex); }
+          else {
+            switch(extrapLabelMode){
+              case 'ratio':
+              case 'fullratio':
+              case 'cents': text = (Math.round(nRaw.posCents*100)/100)+'c'; break;
+              case 'coords': text = `${nRaw.gx},${nRaw.gy}`; break;
+              case 'ratio+coords': text = (Math.round(nRaw.posCents*100)/100)+'c@'+nRaw.gx+','+nRaw.gy; break;
             }
-            drawLabel(ctx,{ x, y: y-(rUni+6), text, color:'#e5f3ff', baseline:'middle'});
           }
-          const tone = edMap.get(posWrapped) || edTones[0];
-          if(tone) nodes.push({ x, y, r: rUni+2, tone, gx, gy });
+          drawLabel(ctx,{ x, y: y-(rUni+6), text, color:'#e5f3ff', baseline:'middle'});
         }
+        nodes.push({ x, y, r: rUni+2, tone: nRaw.tone, gx: nRaw.gx, gy: nRaw.gy });
       }
   } else {
       updateLabelDropdown(false);
       // Single generator mapped lattice
       const targetGen = (inputMode==='single-gen') ? inputSingleGen : 'g1';
-      const genTonesArr = tones.filter(t=> t.id==='0' || t.id.startsWith(targetGen+'-'));
-      const rootShiftLocal = roots[targetGen] || 0;
-      const stepMap = new Map<number, Tone>();
-      for(const t of genTonesArr){ if(t.id==='0'){ stepMap.set(0,t); continue; } const k=parseInt(t.id.split('-')[1],10)||0; stepMap.set(k-rootShiftLocal, t); }
-      const Nx = Math.ceil(canvas.width / (2*cell)) + 2;
-      const Ny = Math.ceil(canvas.height / (2*cell)) + 2;
-      for(let gy=-Ny; gy<=Ny; gy++){
-        for(let gx=-Nx; gx<=Nx; gx++){
-          const gxMapped = gx + gy*offsetSteps;
-          const tone = stepMap.get(gxMapped);
-          if(!tone) continue;
-          const { xUnits, yUnits } = geom.project(gx, gy);
+      if(coll && prepared){
+        const Nx = Math.ceil(canvas.width / (2*cell)) + 2;
+        const Ny = Math.ceil(canvas.height / (2*cell)) + 2;
+        const built = buildSingleGen({ targetGen, prepared, coll, offsetSteps, Nx, Ny });
+        for(const b of built){
+          const { xUnits, yUnits } = geom.project(b.gx, b.gy);
           const x = cx + xUnits*cell; const y = cy - yUnits*cell;
           if(x < -r || x > canvas.width + r || y < -r || y > canvas.height + r) continue;
-          const isUnison = tone.id==='0';
+          const isUnison = b.tone.id==='0';
           if(isUnison){ drawUnisonDot(ctx,{x,y,r}); }
           else { ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle='#7aa2ff'; ctx.fill(); ctx.strokeStyle='#17202e'; ctx.lineWidth=1.1; ctx.stroke(); }
-          if(cell>LABEL_CELL_THRESHOLD){ drawLabel(ctx,{ x, y: y-(r+6), text: labelFor(tone), color:'#d4e6ff', baseline:'middle'}); }
-          nodes.push({ x, y, r: r+2, tone, gx:gxMapped, gy });
+          if(cell>LABEL_CELL_THRESHOLD){ drawLabel(ctx,{ x, y: y-(r+6), text: labelFor(b.tone), color:'#d4e6ff', baseline:'middle'}); }
+          nodes.push({ x, y, r: r+2, tone: b.tone, gx: b.gx, gy: b.gy });
         }
       }
     }
