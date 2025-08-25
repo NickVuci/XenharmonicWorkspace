@@ -10,13 +10,11 @@ export type LabelSelection =
   | 'ratio'
   | 'cents'
   | 'coords'
-  | 'ratio+coords'
-  | 'fullratio'
+  | 'steps'
   // Equal-division prefixed internal variants
   | 'ed-cents'
   | 'ed-steps'
-  | 'ed-coords'
-  | 'ed-cents+coords';
+  | 'ed-coords';
 
 // Sizing & visual constants (centralizing magic numbers used in legacy file)
 export const BASE_CELL = 70;              // base lattice cell size before zoom & dpr scaling

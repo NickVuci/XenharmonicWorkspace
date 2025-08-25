@@ -7,6 +7,19 @@ import { GeometryMode, InputMode, LabelSelection, BASE_CELL, ZOOM_MIN, ZOOM_MAX,
 import { createLatticeUI } from './lattice/ui';
 import { getGeometry } from './lattice/geometry';
 import { prepareToneData, buildExtrapGrid, buildSingleGen, buildEqualDivision } from './lattice/data';
+import { availableLabelOptions, deriveLabelState, formatExtrapLabel, formatEdLabel, formatActualLabel } from './lattice/labels';
+
+// Helper: compute a lightweight generator hash (ordering + relative roots) to invalidate cache on rotations
+function computeGeneratorSignature(coll: ToneCollection | null){
+  if(!coll) return 'none';
+  const meta: any = (coll as any).__genMeta;
+  const roots: Record<string, number> = meta?.roots || {};
+  const prefixes = new Set<string>();
+  for(const t of coll.tones){ const p = t.id.split('-')[0]; if(/^g\d+$/.test(p)) prefixes.add(p); }
+  const ordered = Array.from(prefixes).sort((a,b)=> parseInt(a.slice(1),10)-parseInt(b.slice(1),10));
+  const rootsPart = ordered.map(p=> p+':'+(roots[p]??0)).join(';');
+  return ordered.join(',') + '|' + rootsPart;
+}
 
 interface NodeGeom { x:number; y:number; r:number; tone: Tone; gx?:number; gy?:number; }
 
@@ -31,8 +44,9 @@ export function mountLattice(canvas: HTMLCanvasElement){
   let offsetText = '0'; // integer step reference into generated set when single generator (0 = aligned)
   let offsetSteps = 0;  // parsed integer (can be negative)
   let showExtrap = true; // toggle for displaying extrapolated interval info
-  let extrapLabelMode: 'ratio' | 'cents' | 'coords' | 'ratio+coords' | 'fullratio' = 'ratio';
+  let extrapLabelMode: 'ratio' | 'cents' | 'coords' | 'steps' = 'ratio';
   let edLabelSteps = false; // show simple ED step numbers when in equal-division mode
+  let showGenSteps = false; // non-ED steps mode
   // Input selection state
   let inputMode: InputMode = 'auto';
   let inputSingleGen = 'g1';
@@ -79,45 +93,21 @@ export function mountLattice(canvas: HTMLCanvasElement){
   // (Event listeners removed; UI module callbacks drive state)
 
   function applyLabelSelection(val: LabelSelection){
-    if(inputMode==='equal-division'){
-      if(val==='ed-steps'){ edLabelSteps = true; extrapLabelMode='cents'; }
-      else { edLabelSteps = false; if(val==='ed-cents') extrapLabelMode='cents'; else if(val==='ed-coords') extrapLabelMode='coords'; else if(val==='ed-cents+coords') extrapLabelMode='ratio+coords'; }
-      labelMode = (val==='ed-cents'||val==='ed-cents+coords')? 'cents':'ratio';
-    } else {
-      edLabelSteps = false;
-      if(val==='ratio' || val==='cents'){
-        labelMode = val as any;
-        extrapLabelMode = val as any;
-      } else {
-        // extended modes: ratio+coords, fullratio, coords
-        extrapLabelMode = val as any;
-        if(val==='coords') labelMode = 'cents'; // keep numeric for coords-only
-        else labelMode = 'ratio';
-      }
-    }
+    const derived = deriveLabelState(val, inputMode);
+    labelMode = derived.labelMode;
+    extrapLabelMode = derived.extrapLabelMode;
+  edLabelSteps = derived.edLabelSteps;
+  showGenSteps = derived.showSteps;
   }
 
   function updateLabelDropdown(effectiveHasG2:boolean){
-  const sel = uiHandles.root.querySelector<HTMLSelectElement>('select[data-act="label-select"]'); if(!sel) return;
-    let opts: {v:string; t:string;}[] = [];
-    if(inputMode==='equal-division'){
-      opts = [
-        {v:'ed-cents', t:'Cents'},
-        {v:'ed-steps', t:'Steps'},
-        {v:'ed-coords', t:'Coords'},
-        {v:'ed-cents+coords', t:'Cents+Coords'}
-      ];
-    } else if(effectiveHasG2 && showExtrap){
-      opts = [ {v:'ratio', t:'Ratio'}, {v:'cents', t:'Cents'}, {v:'coords', t:'Coords'}, {v:'ratio+coords', t:'Ratio+Coords'}, {v:'fullratio', t:'Full Ratio'} ];
-    } else {
-      opts = [ {v:'ratio', t:'Ratio'}, {v:'cents', t:'Cents'} ];
-    }
-    const current = sel.value;
-    sel.innerHTML = opts.map(o=> `<option value="${o.v}">${o.t}</option>`).join('');
-    // choose best match or default
-    const preferred = current && opts.some(o=> o.v===current) ? current : opts[0].v;
-  sel.value = preferred;
-  applyLabelSelection(preferred as LabelSelection);
+    const sel = uiHandles.root.querySelector<HTMLSelectElement>('select[data-act="label-select"]'); if(!sel) return;
+  const opts: { value: LabelSelection; title: string }[] = availableLabelOptions({ inputMode, hasG2: effectiveHasG2, showExtrap });
+    const current = sel.value as LabelSelection;
+    sel.innerHTML = opts.map(o=> `<option value="${o.value}">${o.title}</option>`).join('');
+    const preferred = current && opts.some(o=> o.value===current) ? current : opts[0].value;
+    sel.value = preferred;
+    applyLabelSelection(preferred);
   }
 
   function resize(){
@@ -176,16 +166,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
   const roots = prepared? prepared.roots : ({} as any); const multi = prepared? prepared.multi : false;
     const r = DOT_BASE_R * dpr * Math.min(1.6, Math.max(0.55, cell/70));
     nodes = [];
-    const labelFor = (t: Tone) => {
-      if(labelMode==='ratio'){
-        if(t.ratio){ return `${t.ratio.n}/${t.ratio.d}`; }
-        // fallback to generator/g step label for non-ratio
-        return computeLabel(t, roots, multi);
-      } else { // cents
-        const c = t.posCents; // wrapped position
-        return (Math.round(c*100)/100).toString() + 'c';
-      }
-    };
+  const labelFor = (t: Tone) => formatActualLabel(labelMode, t, roots, multi);
   const rootG1 = roots['g1'] || 0;
     // Determine effective rendering context based on inputMode
     let effectiveHasG2 = hasG2;
@@ -203,8 +184,10 @@ export function mountLattice(canvas: HTMLCanvasElement){
     }
     // Build structural key (excludes zoom & geometry to allow redraw-only classification)
     const collSig = coll ? (coll.tones.length+':' + (coll.tones[0]?.id||'') + ':' + (coll.tones[coll.tones.length-1]?.id||'')) : 'none';
+    const genSig = computeGeneratorSignature(coll);
     const structuralKey = [
       collSig,
+      genSig, // include generator ordering so rotations force rebuild
       inputMode,
       effectiveHasG2?'g2':'g1',
       pairGX, pairGY,
@@ -248,13 +231,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
             if(cell>LABEL_CELL_THRESHOLD && g.interval){
               let text='';
               const info = g.interval;
-              switch(extrapLabelMode){
-                case 'ratio': text = info.ratio? `${info.ratio.n}/${info.ratio.d}` : (Math.round(info.posCents*100)/100)+'c'; break;
-                case 'cents': text = (Math.round(info.posCents*100)/100)+'c'; break;
-                case 'coords': text = `${g.gx},${g.gy}`; break;
-                case 'ratio+coords': { const base = info.ratio? `${info.ratio.n}/${info.ratio.d}` : (Math.round(info.posCents*100)/100)+'c'; text = base + ` @${g.gx},${g.gy}`; } break;
-                case 'fullratio': text = info.ratio? `${info.ratio.n}/${info.ratio.d}` : (Math.round(info.posCents*100)/100)+'c'; break;
-              }
+              text = formatExtrapLabel(extrapLabelMode as LabelSelection, info, g.gx, g.gy);
               drawLabel(ctx,{ x, y: y-(drawR+6), text, color: g.isActual? '#ecf6ff':'#c7d8e9', baseline:'middle'});
             }
             nodes.push({ x, y, r: drawR+2, tone: g.tone, gx: g.gx, gy: g.gy });
@@ -263,14 +240,20 @@ export function mountLattice(canvas: HTMLCanvasElement){
           // Only actual generator tones (filtered by pair selection if active)
           for(const t of tones){
             if(t.id==='0'){
-              const x = cx; const y = cy; drawUnisonDot(ctx,{x,y,r}); if(cell>55){ drawLabel(ctx,{x, y: y-(r+6), text: labelFor(t), color:'#d4e6ff', baseline:'middle'}); } nodes.push({ x, y, r: r+2, tone: t, gx:0, gy:0 }); continue;
+              const x = cx; const y = cy; drawUnisonDot(ctx,{x,y,r});
+              if(cell>55){
+                const text = showGenSteps ? '0' : labelFor(t);
+                drawLabel(ctx,{x, y: y-(r+6), text, color:'#d4e6ff', baseline:'middle'});
+              }
+              nodes.push({ x, y, r: r+2, tone: t, gx:0, gy:0 });
+              continue;
             }
             const [prefix, stepStr] = t.id.split('-');
             if(!/^g\d+$/.test(prefix)) continue;
             if(pairMode && prefix!==axisX && prefix!==axisY) continue;
             const stepVal = parseInt(stepStr||'0',10)||0;
             const rootShift = roots[prefix] || 0;
-            const rel = stepVal - rootShift;
+            const rel = stepVal - rootShift; // relative generator step (signed)
             let gx=0, gy=0;
             if(pairMode){ if(prefix===axisX){ gx = rel; gy = 0; } else if(prefix===axisY){ gx=0; gy=rel; } }
             else { if(prefix==='g1') gx=rel; else if(prefix==='g2') gy=rel; else gx=rel; }
@@ -280,7 +263,10 @@ export function mountLattice(canvas: HTMLCanvasElement){
             ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2);
             ctx.fillStyle = prefix==='g1'? '#7aa2ff' : (prefix==='g2'? '#ffb37a' : '#9fb0c9');
             ctx.fill(); ctx.strokeStyle='#17202e'; ctx.lineWidth=1.1; ctx.stroke();
-            if(cell>LABEL_CELL_THRESHOLD){ drawLabel(ctx,{ x, y: y-(r+6), text: labelFor(t), color:'#d4e6ff', baseline:'middle'}); }
+            if(cell>LABEL_CELL_THRESHOLD){
+              const text = showGenSteps ? String(rel) : labelFor(t);
+              drawLabel(ctx,{ x, y: y-(r+6), text, color:'#d4e6ff', baseline:'middle'});
+            }
             nodes.push({ x, y, r: r+2, tone: t, gx, gy });
           }
         }
@@ -301,16 +287,7 @@ export function mountLattice(canvas: HTMLCanvasElement){
         ctx.fillStyle = '#b8cee3'; ctx.fill(); ctx.strokeStyle='#142132'; ctx.lineWidth=1; ctx.stroke();
         if(cell>LABEL_CELL_THRESHOLD){
           let text='';
-          if(edLabelSteps){ text = String(nRaw.wrappedIndex); }
-          else {
-            switch(extrapLabelMode){
-              case 'ratio':
-              case 'fullratio':
-              case 'cents': text = (Math.round(nRaw.posCents*100)/100)+'c'; break;
-              case 'coords': text = `${nRaw.gx},${nRaw.gy}`; break;
-              case 'ratio+coords': text = (Math.round(nRaw.posCents*100)/100)+'c@'+nRaw.gx+','+nRaw.gy; break;
-            }
-          }
+          text = formatEdLabel(extrapLabelMode as LabelSelection, { posCents: nRaw.posCents, gx:nRaw.gx, gy:nRaw.gy, wrappedIndex: nRaw.wrappedIndex }, edLabelSteps);
           drawLabel(ctx,{ x, y: y-(rUni+6), text, color:'#e5f3ff', baseline:'middle'});
         }
         nodes.push({ x, y, r: rUni+2, tone: nRaw.tone, gx: nRaw.gx, gy: nRaw.gy });
@@ -330,7 +307,22 @@ export function mountLattice(canvas: HTMLCanvasElement){
           const isUnison = b.tone.id==='0';
           if(isUnison){ drawUnisonDot(ctx,{x,y,r}); }
           else { ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle='#7aa2ff'; ctx.fill(); ctx.strokeStyle='#17202e'; ctx.lineWidth=1.1; ctx.stroke(); }
-          if(cell>LABEL_CELL_THRESHOLD){ drawLabel(ctx,{ x, y: y-(r+6), text: labelFor(b.tone), color:'#d4e6ff', baseline:'middle'}); }
+          if(cell>LABEL_CELL_THRESHOLD){
+            let txt = labelFor(b.tone);
+            if(showGenSteps){
+              if(b.tone.id==='0') txt = '0';
+              else {
+                const parts = b.tone.id.split('-');
+                if(parts.length===2){
+                  const pref = parts[0];
+                  const stepVal = parseInt(parts[1]||'0',10)||0;
+                  const rootShift = roots[pref] || 0;
+                  txt = String(stepVal - rootShift);
+                }
+              }
+            }
+            drawLabel(ctx,{ x, y: y-(r+6), text: txt, color:'#d4e6ff', baseline:'middle'});
+          }
           nodes.push({ x, y, r: r+2, tone: b.tone, gx: b.gx, gy: b.gy });
         }
       }

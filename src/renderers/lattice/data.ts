@@ -29,7 +29,16 @@ let lastPrepared: PreparedToneData | null = null;
 
 export function prepareToneData(coll: ToneCollection | null): PreparedToneData | null {
   if(!coll) return null;
-  const sig = coll.tones.length + ':' + (coll.tones[0]?.id||'') + ':' + (coll.tones[coll.tones.length-1]?.id||'');
+  const meta: any = (coll as any).__genMeta;
+  const rootsMeta: Record<string, number> = meta?.roots || {};
+  // Build a stable signature that changes when root rotations change even if first/last tone ids stay the same.
+  const rootsSig = Object.keys(rootsMeta).sort().map(k=> k+':'+rootsMeta[k]).join(',');
+  const sig = [
+    coll.tones.length,
+    (coll.tones[0]?.id||''),
+    (coll.tones[coll.tones.length-1]?.id||''),
+    rootsSig
+  ].join('|');
   if(lastPrepared && sig === lastSig){ return lastPrepared; }
   const roots = getRootsMeta(coll);
   const multi = isMultiGen(coll);
