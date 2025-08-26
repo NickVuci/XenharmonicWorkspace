@@ -12,9 +12,11 @@ interface CreateViewsOpts {
   chkLine: HTMLInputElement;
   chkCircle: HTMLInputElement;
   chkLattice: HTMLInputElement;
+  chkMos: HTMLInputElement;
   stageLineWrap: HTMLElement;
   stageCircWrap: HTMLElement;
   stageLatticeWrap: HTMLElement;
+  stageMosWrap: HTMLElement; // MOS stage wrapper (non-canvas UI)
   canvasLine: HTMLCanvasElement;
   canvasCirc: HTMLCanvasElement;
   canvasLattice: HTMLCanvasElement;
@@ -24,7 +26,7 @@ interface CreateViewsOpts {
 }
 
 export function createViews(opts: CreateViewsOpts): ViewsController {
-  const { chkLine, chkCircle, chkLattice, stageLineWrap, stageCircWrap, stageLatticeWrap, canvasLine, canvasCirc, canvasLattice, getCurrentScale, getCurrentParams, emit } = opts;
+  const { chkLine, chkCircle, chkLattice, chkMos, stageLineWrap, stageCircWrap, stageLatticeWrap, stageMosWrap, canvasLine, canvasCirc, canvasLattice, getCurrentScale, getCurrentParams, emit } = opts;
   let unmountLine: (()=>void) | null = null;
   let unmountCircle: (()=>void) | null = null;
   let unmountLattice: (()=>void) | null = null;
@@ -54,18 +56,20 @@ export function createViews(opts: CreateViewsOpts): ViewsController {
       stageLatticeWrap.style.display = 'none';
       if(unmountLattice){ unmountLattice(); unmountLattice = null; }
     }
+  // MOS stage visibility
+  stageMosWrap.style.display = chkMos.checked ? '' : 'none';
     const coll = getCurrentScale();
     if(coll){
       emit('scale/update', { coll, params: getCurrentParams() });
     }
   }
 
-  [chkLine, chkCircle, chkLattice].forEach(el => el.addEventListener('change', applyVisibility));
+  [chkLine, chkCircle, chkLattice, chkMos].forEach(el => el.addEventListener('change', applyVisibility));
 
   return {
     applyVisibility,
     destroy(){
-  [chkLine, chkCircle, chkLattice].forEach(el => el.removeEventListener('change', applyVisibility));
+  [chkLine, chkCircle, chkLattice, chkMos].forEach(el => el.removeEventListener('change', applyVisibility));
       if(unmountLine) { unmountLine(); unmountLine = null; }
       if(unmountCircle) { unmountCircle(); unmountCircle = null; }
   if(unmountLattice) { unmountLattice(); unmountLattice = null; }

@@ -16,6 +16,7 @@
           <label><input type="checkbox" id="view-line" checked> Line</label>
           <label><input type="checkbox" id="view-circle" checked> Circle</label>
           <label><input type="checkbox" id="view-lattice" checked> Lattice (MVP)</label>
+          <label><input type="checkbox" id="view-mos" checked> MOS</label>
         </fieldset>
         <fieldset class="seg period-box">
           <legend>Period</legend>
@@ -97,6 +98,40 @@
   <div class="stage" id="stage-line-wrap"><canvas id="stage-line"></canvas></div>
   <div class="stage" id="stage-circle-wrap"><canvas id="stage-circle"></canvas></div>
   <div class="stage" id="stage-lattice-wrap"><canvas id="stage-lattice"></canvas></div>
+  <div class="stage" id="stage-mos-wrap">
+    <div id="mos-panel" style="padding:8px; font-size:0.75rem;">
+      <h2 style="margin:0 0 6px; font-size:1rem;">MOS Detector</h2>
+      <div style="display:flex; flex-direction:column; gap:6px;">
+        <div style="display:flex; gap:8px; align-items:center; font-size:0.7rem; justify-content:flex-start;">
+          <label style="display:flex; align-items:center; gap:4px;">Gen
+            <select id="mos-gen-select" style="background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:20px;font-size:11px;padding:0 4px;">
+              <option value="g1">g1</option>
+            </select>
+          </label>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <label style="flex:1;">Max k <input id="mos-max" type="number" value="16" min="2" step="1" style="width:100%;" title="Max steps (length search upper bound)" /></label>
+          <label style="flex:1;">Tol (c) <input id="mos-tol" type="number" value="0.8" min="0" step="0.1" style="width:100%;" title="Clustering tolerance cents" /></label>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <button id="mos-detect-btn" type="button" style="flex:1;">Detect</button>
+          <button id="mos-build-scale-btn" type="button" style="flex:1;" disabled>Create Scale</button>
+        </div>
+        <div style="max-height:240px; overflow:auto; border:1px solid #1c2840; background:#111a2e;">
+          <table id="mos-results" style="width:100%; border-collapse:collapse;">
+            <thead style="position:sticky; top:0; background:#182236;"><tr style="font-size:0.7rem; text-align:left;">
+              <th style="padding:2px 4px;">k</th>
+              <th style="padding:2px 4px;">Pattern</th>
+              <th style="padding:2px 4px;">L</th>
+              <th style="padding:2px 4px;">s</th>
+              <th style="padding:2px 4px;">Δmax</th>
+            </tr></thead>
+            <tbody style="font-size:0.65rem;"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
     </div>
     <aside id="pitch-analysis" class="legend">
       <h2>Pitch Analysis</h2>
@@ -106,38 +141,6 @@
           <thead><tr><th>Pos</th><th>Gen</th><th>cents</th><th>Ratio</th><th>Hz</th></tr></thead>
           <tbody></tbody>
         </table>
-      </div>
-      <div id="mos-panel" style="margin-top:40px; border-top:1px solid #24324f; padding-top:12px;">
-        <h2 style="margin-top:0; font-size:1rem;">MOS Detector</h2>
-        <div style="display:flex; flex-direction:column; gap:6px; font-size:0.75rem;">
-          <div style="display:flex; gap:8px; align-items:center; font-size:0.7rem; justify-content:flex-start;">
-            <label style="display:flex; align-items:center; gap:4px;">Gen
-              <select id="mos-gen-select" style="background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:20px;font-size:11px;padding:0 4px;">
-                <option value="g1">g1</option>
-              </select>
-            </label>
-          </div>
-          <div style="display:flex; gap:6px; align-items:center;">
-            <label style="flex:1;">Max k <input id="mos-max" type="number" value="16" min="2" step="1" style="width:100%;" title="Max steps (length search upper bound)" /></label>
-            <label style="flex:1;">Tol (c) <input id="mos-tol" type="number" value="0.8" min="0" step="0.1" style="width:100%;" title="Clustering tolerance cents" /></label>
-          </div>
-          <div style="display:flex; gap:6px; align-items:center;">
-            <button id="mos-detect-btn" type="button" style="flex:1;">Detect</button>
-            <button id="mos-build-scale-btn" type="button" style="flex:1;" disabled>Create Scale</button>
-          </div>
-          <div style="max-height:200px; overflow:auto; border:1px solid #1c2840; background:#111a2e;">
-            <table id="mos-results" style="width:100%; border-collapse:collapse;">
-              <thead style="position:sticky; top:0; background:#182236;"><tr style="font-size:0.7rem; text-align:left;">
-                <th style="padding:2px 4px;">k</th>
-                <th style="padding:2px 4px;">Pattern</th>
-                <th style="padding:2px 4px;">L</th>
-                <th style="padding:2px 4px;">s</th>
-                <th style="padding:2px 4px;">Δmax</th>
-              </tr></thead>
-              <tbody style="font-size:0.65rem;"></tbody>
-            </table>
-          </div>
-        </div>
       </div>
     </aside>
   </div>

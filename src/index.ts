@@ -19,12 +19,14 @@ import { initMosPanel } from './app/mosPanel';
 const chkLine   = document.querySelector<HTMLInputElement>('#view-line')!;
 const chkCircle = document.querySelector<HTMLInputElement>('#view-circle')!;
 const chkLattice = document.querySelector<HTMLInputElement>('#view-lattice')!;
+const chkMos = document.querySelector<HTMLInputElement>('#view-mos')!;
 const stageLineWrap = document.querySelector<HTMLDivElement>('#stage-line-wrap')!;
 const stageCircWrap = document.querySelector<HTMLDivElement>('#stage-circle-wrap')!;
 const stageLatticeWrap = document.querySelector<HTMLDivElement>('#stage-lattice-wrap')!;
 const canvasLine = document.querySelector<HTMLCanvasElement>('#stage-line')!;
 const canvasCirc = document.querySelector<HTMLCanvasElement>('#stage-circle')!;
 const canvasLattice = document.querySelector<HTMLCanvasElement>('#stage-lattice')!;
+const stageMosWrap = document.querySelector<HTMLDivElement>('#stage-mos-wrap')!;
 
 const periodInput = document.querySelector<HTMLInputElement>("#periodInput")!;
 const generatorInput = document.querySelector<HTMLInputElement>("#generatorInput")!;
@@ -347,9 +349,11 @@ addSecondGenBtn.addEventListener('click', ()=>{
     chkLine,
     chkCircle,
     chkLattice,
+    chkMos,
     stageLineWrap,
     stageCircWrap,
     stageLatticeWrap,
+    stageMosWrap,
     canvasLine,
     canvasCirc,
     canvasLattice,
