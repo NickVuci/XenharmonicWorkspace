@@ -1,12 +1,12 @@
 // MOS (Moment of Symmetry) core detection
-// MVP detector producing candidates with two step sizes (large/small)
+// Detector producing candidates with two step sizes (large/small) or equal divisions
+import { quantizeCents, uniqueWithTol, internalTol, MIN_STEP_DIST } from './numeric';
 
 export interface MosDetectOptions {
   generator: string | number; // '3/2', '702c', 702 (implied cents)
   period?: string | number;   // default 1200c
   maxSteps: number;           // search k=2..maxSteps
-  // toleranceCents (deprecated): previously used to allow approximate two-size clustering.
-  // Now ignored; detection requires EXACTLY two distinct step sizes (after rounding) per user spec.
+  // toleranceCents (deprecated): previously allowed approximate clustering. Ignored.
   toleranceCents?: number;
 }
 
@@ -28,7 +28,7 @@ export interface MosCandidate {
 }
 
 const EPS = 1e-9;
-const MIN_DIST = 1e-5; // minimum cents separation to treat two step sizes as distinct
+// MIN_STEP_DIST imported from numeric.ts
 
 export function parsePitchInput(v: string | number): number {
   if (typeof v === 'number') return v; // assume cents already
@@ -63,28 +63,15 @@ function canonicalRotatePattern(pattern: string): { rotated: string; index: numb
   return { rotated: best, index: bestIdx };
 }
 
-// Internal numeric safeguards (NOT user tolerance)
-const QUANT_FACTOR = 1e10; // 1e-10 cent grid
-function quantize(x: number): number { return Math.round(x * QUANT_FACTOR) / QUANT_FACTOR; }
-function uniqueWithTol(vals: number[], tol: number): number[] {
-  if (!vals.length) return [];
-  const sorted = [...vals].sort((a,b)=> a-b);
-  const out = [sorted[0]];
-  let last = sorted[0];
-  for (let i=1;i<sorted.length;i++){
-    const v = sorted[i];
-    if (Math.abs(v - last) > tol) { out.push(v); last = v; }
-  }
-  return out;
-}
+// Two-size extraction using centralized quantization helpers
 function extractTwoExactSizes(steps: number[], periodCents: number): { large: number; small: number } | null {
-  const INTERNAL_TOL = Math.max(1e-8, periodCents * 1e-11); // absolute vs relative safeguard
-  const qSteps = steps.map(quantize);
+  const INTERNAL_TOL = internalTol(periodCents);
+  const qSteps = steps.map(quantizeCents);
   const uniq = uniqueWithTol(qSteps, INTERNAL_TOL);
   if (uniq.length === 1) {
     // Check raw (unquantized) spread to see if we artificially merged two genuinely distinct sizes
     const rawMin = Math.min(...steps); const rawMax = Math.max(...steps);
-    if (rawMax - rawMin >= MIN_DIST) {
+    if (rawMax - rawMin >= MIN_STEP_DIST) {
       // Reconstruct two sizes from raw extremes
       return { large: rawMax, small: rawMin };
     }
@@ -109,11 +96,11 @@ export function detectMOS(opts: MosDetectOptions): MosCandidate[] {
 
   for (let k = 2; k <= maxSteps; k++) {
     // Build quantized positions (multiples of generator) and unify with tiny internal tol
-    const INTERNAL_POS_TOL = Math.max(1e-8, periodCents * 1e-11);
+  const INTERNAL_POS_TOL = internalTol(periodCents);
     const positions: number[] = [];
     for (let i = 0; i < k; i++) {
       const p = ((i * gMod) % periodCents + periodCents) % periodCents;
-      positions.push(quantize(p));
+      positions.push(quantizeCents(p));
     }
     positions.push(0);
     const uniq = uniqueWithTol(positions, INTERNAL_POS_TOL).sort((a,b)=> a-b);
@@ -124,16 +111,16 @@ export function detectMOS(opts: MosDetectOptions): MosCandidate[] {
     const steps: number[] = [];
     for (let i = 0; i < uniq.length; i++) {
       const a = uniq[i]; const b = (i === uniq.length - 1) ? periodCents : uniq[i + 1];
-      steps.push(quantize(b - a));
+  steps.push(quantizeCents(b - a));
     }
 
     const sizes = extractTwoExactSizes(steps, periodCents);
     let isEqualDivision = false;
     let largeMean: number; let smallMean: number;
     if (!sizes) {
-      // If all steps equal (within MIN_DIST), treat as equal division candidate.
+  // If all steps equal (within MIN_STEP_DIST), treat as equal division candidate.
       const rawMin = Math.min(...steps); const rawMax = Math.max(...steps);
-      if (Math.abs(rawMax - rawMin) < MIN_DIST/2) {
+  if (Math.abs(rawMax - rawMin) < MIN_STEP_DIST/2) {
         isEqualDivision = true;
         largeMean = smallMean = steps[0];
       } else {
