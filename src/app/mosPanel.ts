@@ -17,7 +17,8 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
   const root = document.getElementById('mos-panel'); if(!root) return;
   // Displays that mirror main UI inputs (#generatorInput, #periodInput)
   const genSelect = root.querySelector<HTMLSelectElement>('#mos-gen-select')!;
-  const maxInput = root.querySelector<HTMLInputElement>('#mos-max')!;
+  // Levels input: number of successive MOS levels (candidates) to display; detection expands until this many found.
+  const levelInput = root.querySelector<HTMLInputElement>('#mos-levels')!;
   const tolInput = root.querySelector<HTMLInputElement>('#mos-tol')!;
   const detectBtn = root.querySelector<HTMLButtonElement>('#mos-detect-btn')!;
   const buildBtn = root.querySelector<HTMLButtonElement>('#mos-build-scale-btn')!;
@@ -34,19 +35,22 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
   function formatPatternCounts(c: MosCandidate){ return `L${c.lCount} s${c.sCount}`; }
   function render(){
   renderHorogram();
-    tableBody.innerHTML = current.map(c=>{
+  const levelLimit = Math.max(1, parseInt(levelInput.value,10)||1);
+  const ordered = [...current]; // current already sorted by length asc
+  const visible = ordered.slice(0, levelLimit);
+  tableBody.innerHTML = visible.map((c, idx)=>{
       const sel = selected && selected.id===c.id;
       return `<tr data-id="${c.id}" style="cursor:pointer; background:${sel?'#203156':'transparent'};">`+
-        `<td style=\"padding:2px 4px;\">${c.length}</td>`+
-        `<td style=\"padding:2px 4px; font-family:monospace;\">${formatPatternCounts(c)}</td>`+
-        `<td style=\"padding:2px 4px;\">${c.largeSize.toFixed(2)}</td>`+
-        `<td style=\"padding:2px 4px;\">${c.smallSize.toFixed(2)}</td>`+
-        `<td style=\"padding:2px 4px;\">${c.deviationSummary.max.toFixed(2)}</td>`+
+    `<td style=\"padding:2px 4px;\">${idx+1}</td>`+
+    `<td style=\"padding:2px 4px;\">${c.length}</td>`+
+    `<td style=\"padding:2px 4px; font-family:monospace;\">${formatPatternCounts(c)}</td>`+
+    `<td style=\"padding:2px 4px;\">${c.largeSize.toFixed(2)}</td>`+
+    `<td style=\"padding:2px 4px;\">${c.smallSize.toFixed(2)}</td>`+
       `</tr>`; }).join('');
     tableBody.querySelectorAll('tr').forEach(tr=>{
       tr.addEventListener('click', ()=>{
         const id = tr.getAttribute('data-id');
-        selected = current.find(c=> c.id===id) || null;
+    selected = current.find(c=> c.id===id) || null;
         buildBtn.disabled = !selected; render();
       });
     });
@@ -66,77 +70,92 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
     const W = horoCanvas.clientWidth;
     const H = horoCanvas.clientHeight;
     ctx.clearRect(0,0,W,H);
-    // background
-    const grad = ctx.createLinearGradient(0,0,0,H);
-    grad.addColorStop(0,'#182236'); grad.addColorStop(1,'#101a2b');
-    ctx.fillStyle = grad; ctx.fillRect(0,0,W,H);
+  // flat background to match app
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--bg') || '#0b1020';
+  ctx.fillRect(0,0,W,H);
     if(!current.length || mode==='none') return;
+    const levelLimit = Math.max(1, parseInt(levelInput.value,10)||1);
+    const drawSet = [...current].slice(0, levelLimit);
     if(mode==='graph'){
-      // existing linear graph logic
-      const maxLen = Math.max(...current.map(c=> c.length));
-      const rowH = H / maxLen;
-      const ordered = [...current].sort((a,b)=> a.length - b.length);
+      // Evenly spaced horizontal rows by level index (not by candidate length)
+      const ordered = [...drawSet].sort((a,b)=> a.length - b.length); // level order
+      const levelCount = ordered.length || 1;
+      const rowH = H / levelCount;
       const period = ordered[0].periodCents || 1200;
       if(period > 500){
         ctx.strokeStyle = '#22324a'; ctx.lineWidth = 1; ctx.beginPath();
         for(let c=0;c<=period;c+=100){ const x = (c/period)*W; ctx.moveTo(x,0); ctx.lineTo(x,H); }
         ctx.stroke();
       }
-      for(const cand of ordered){
-        const yMid = (cand.length-1) * rowH + rowH/2;
+      // First pass: non-selected
+      for(let i=0;i<ordered.length;i++){
+        const cand = ordered[i];
+        if(selected && cand.id===selected.id) continue;
+        const yMid = i * rowH + rowH/2;
         const pts = cand.cumulative;
         const dev = cand.deviationSummary.max;
         const hue = 200; const sat = 60; const light = Math.max(30, 65 - Math.min(30, dev*4));
-        ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
         const r = Math.max(2, Math.min(4, 600/period));
+        ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
         for(const pc of pts){ const x = (pc/period)*W; ctx.beginPath(); ctx.arc(x, yMid, r, 0, Math.PI*2); ctx.fill(); }
-        if(selected && selected.id===cand.id){
-          ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.moveTo(0, yMid - rowH/2 + 1); ctx.lineTo(W, yMid - rowH/2 + 1); ctx.lineTo(W, yMid + rowH/2 -1); ctx.lineTo(0, yMid + rowH/2 -1); ctx.closePath(); ctx.stroke();
+      }
+      // Second pass: selected (on top)
+    if(selected){
+        const selId = selected.id;
+        const cand = ordered.find(c=> c.id===selId);
+        if(cand){
+          const yMid = (ordered.indexOf(cand)) * rowH + rowH/2;
+          const pts = cand.cumulative;
+          const dev = cand.deviationSummary.max;
+      const hue = 42; const sat = 90; const light = 60;
+      const rBase = Math.max(2, Math.min(4, 600/period));
+      const r = rBase * 1.4;
+          ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
+      for(const pc of pts){ const x = (pc/period)*W; ctx.beginPath(); ctx.arc(x, yMid, r, 0, Math.PI*2); ctx.fill(); ctx.strokeStyle='rgba(255,190,80,0.8)'; ctx.lineWidth=0.9; ctx.beginPath(); ctx.arc(x,yMid,r+0.9,0,Math.PI*2); ctx.stroke(); }
         }
       }
       return;
     }
     if(mode==='horogram'){
-      // radial horogram: largest candidate gets largest radius, concentric rings for others
-      const ordered = [...current].sort((a,b)=> a.length - b.length);
+      // Radial horogram: evenly spaced concentric rings by level index
+      const ordered = [...drawSet].sort((a,b)=> a.length - b.length);
       const period = ordered[0].periodCents || 1200;
-      const cx = W/2; const cy = H/2; const maxR = Math.min(W,H)/2 - 4;
-      const minR = Math.min(14, maxR*0.2);
-      const lenValues = ordered.map(c=> c.length);
-      const minLen = Math.min(...lenValues); const maxLen = Math.max(...lenValues);
-      function radiusFor(c: MosCandidate){ if(maxLen===minLen) return maxR; const t = (c.length - minLen)/(maxLen - minLen); return minR + t*(maxR - minR); }
-      // Draw rings
+      const cx = W/2; const cy = H/2; const maxR = Math.min(W,H)/2 - 6;
+      const minR = Math.min(14, maxR*0.18);
+      const levelCount = ordered.length || 1;
+      function radiusForIndex(i: number){ if(levelCount===1) return (minR+maxR)/2; const t = i/(levelCount-1); return minR + t*(maxR - minR); }
       ctx.strokeStyle = '#24354d'; ctx.lineWidth = 1;
-      for(const cand of ordered){
-        const r = radiusFor(cand);
-        ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI*2); ctx.stroke();
+      for(let i=0;i<ordered.length;i++){
+        const r = radiusForIndex(i); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI*2); ctx.stroke();
       }
-      // Plot points along angle representing pitch position
-      for(const cand of ordered){
-        const r = radiusFor(cand);
+      // Non-selected levels' points
+      for(let i=0;i<ordered.length;i++){
+        const cand = ordered[i];
+        if(selected && cand.id===selected.id) continue;
+        const r = radiusForIndex(i);
         const pts = cand.cumulative;
         const dev = cand.deviationSummary.max;
         const hue = 200; const sat = 65; const light = Math.max(35, 70 - Math.min(35, dev*4));
-        ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
         const pointR = Math.max(2, Math.min(4, r*0.05));
-        for(const pc of pts){
-          const ang = (pc/period)*Math.PI*2 - Math.PI/2; // start top
-          const x = cx + Math.cos(ang)*r;
-          const y = cy + Math.sin(ang)*r;
-          ctx.beginPath(); ctx.arc(x,y,pointR,0,Math.PI*2); ctx.fill();
-        }
-        if(selected && selected.id===cand.id){
-          ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, r+1.5, 0, Math.PI*2); ctx.stroke();
-        }
+        ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
+        for(const pc of pts){ const ang = (pc/period)*Math.PI*2 - Math.PI/2; const x = cx + Math.cos(ang)*r; const y = cy + Math.sin(ang)*r; ctx.beginPath(); ctx.arc(x,y,pointR,0,Math.PI*2); ctx.fill(); }
       }
-      // Optional: draw radial spokes for selected candidate steps
+      // Selected level points last
       if(selected){
-        const periodSel = selected.periodCents;
-        ctx.strokeStyle = '#405b7d'; ctx.lineWidth = 1;
-        for(const pc of selected.cumulative){
-          const ang = (pc/periodSel)*Math.PI*2 - Math.PI/2;
-          ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(cx + Math.cos(ang)*maxR, cy + Math.sin(ang)*maxR); ctx.stroke();
+        const selId = selected.id; const idx = ordered.findIndex(c=> c.id===selId);
+        if(idx>=0){
+          const cand = ordered[idx];
+          const r = radiusForIndex(idx);
+          const pts = cand.cumulative;
+          const hue = 42; const sat = 90; const light = 58;
+          const pointRBase = Math.max(2, Math.min(4, r*0.05));
+          const pointR = pointRBase * 1.6;
+          ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
+          for(const pc of pts){
+            const ang = (pc/period)*Math.PI*2 - Math.PI/2; const x = cx + Math.cos(ang)*r; const y = cy + Math.sin(ang)*r;
+            ctx.beginPath(); ctx.arc(x,y,pointR,0,Math.PI*2); ctx.fill();
+            ctx.strokeStyle='rgba(255,190,80,0.8)'; ctx.lineWidth=0.9; ctx.beginPath(); ctx.arc(x,y,pointR+1,0,Math.PI*2); ctx.stroke();
+          }
         }
       }
       return;
@@ -178,10 +197,18 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
   let autoTimer: number | undefined; // retained in case we reintroduce debounce on text inputs
   function runDetect(){
     try {
-      const max = parseInt(maxInput.value,10); const tol = parseFloat(tolInput.value);
-      // generator options updated elsewhere (mutation observer)
-  current = detectMOS({ generator: getSelectedGeneratorValue(), period: currentPeriod(), maxSteps: max, toleranceCents: tol });
-      // Preserve selection if still present
+      const levelLimit = Math.max(1, parseInt(levelInput.value,10)||1);
+      const tol = parseFloat(tolInput.value);
+      // Incrementally increase maxSteps until we have desired number of candidates or hit cap.
+      const MAX_CAP = 64; // safety cap
+      let maxSteps = 2;
+      let candidates: MosCandidate[] = [];
+      while(maxSteps <= MAX_CAP){
+        candidates = detectMOS({ generator: getSelectedGeneratorValue(), period: currentPeriod(), maxSteps, toleranceCents: tol });
+        if(candidates.length >= levelLimit || maxSteps === MAX_CAP) break;
+        maxSteps++;
+      }
+      current = candidates;
       if(!selected || !current.some(c=> c.id===selected!.id)){ selected = null; buildBtn.disabled = true; }
       render();
     } catch (e){ /* swallow during live typing */ }
@@ -210,6 +237,7 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
   if(mosChk){ mosChk.addEventListener('change', ()=>{ if(mosChk.checked){ ensureGenOptions(); runDetect(); } }); }
 
   detectBtn.addEventListener('click', ()=>{ selected = null; buildBtn.disabled = true; runDetect(); });
+  levelInput.addEventListener('input', ()=>{ runDetect(); });
 
   buildBtn.addEventListener('click', ()=>{
     if(!selected) return; const refHz = deps.getRefHz();
