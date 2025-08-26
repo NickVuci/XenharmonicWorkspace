@@ -87,8 +87,15 @@ export function detectMOS(opts: MosDetectOptions): MosCandidate[] {
   const maxSteps = Math.max(2, opts.maxSteps|0);
   const tol = opts.toleranceCents ?? 0.5;
   if (!(genCents > 0) || !(periodCents > 0)) throw new Error('Generator and period must be positive.');
-  const gMod = ((genCents % periodCents) + periodCents) % periodCents;
+  let gMod = ((genCents % periodCents) + periodCents) % periodCents;
   if (gMod < EPS) throw new Error('Generator too close to unison.');
+  // Normalize generator to its interval class (always <= period/2) so that
+  // MOS "levels" (the lengths that qualify) are invariant when the caller
+  // supplies either g or its complement (period-g). Without this, using a
+  // large generator ( > period/2 ) could yield different step orderings that
+  // wobble around tolerance boundaries and produce / suppress marginal two-size
+  // detections. By folding we ensure consistent enumeration.
+  if (gMod > periodCents / 2) gMod = periodCents - gMod;
   const out: MosCandidate[] = [];
 
   for (let k = 2; k <= maxSteps; k++) {
@@ -161,6 +168,9 @@ export function detectMOS(opts: MosDetectOptions): MosCandidate[] {
 export function mosSelfTest(): string {
   const cases: Array<{ gen: string|number; per?: string|number; max: number; expectLengths: number[] }> = [
     { gen: '3/2', per: '1200c', max: 16, expectLengths: [7, 12] },
+    // Invariance: generator complement (498c) should yield identical lengths to 702c (approx 3/2)
+    { gen: '702c', per: '1200c', max: 16, expectLengths: [7, 12] },
+    { gen: '498c', per: '1200c', max: 16, expectLengths: [7, 12] },
   ];
   const logs: string[] = [];
   for (const c of cases) {
