@@ -54,7 +54,9 @@ header h1 { font-size: 16px; font-weight: 600; margin: 0 8px 0 0; color: var(--i
 /* Center labels in right side panel sections */
 .side-panel .panel-section > label { text-align:center; }
 .seg { display:inline-flex; gap:12px; align-items:center; padding: 6px 12px; border:1px solid #273a75; border-radius: 10px; }
-.views-box { flex-direction:column; width:120px; height:120px; justify-content:flex-start; align-items:flex-start; }
+.views-box { flex-direction:column; width:120px; height:120px; justify-content:flex-start; align-items:flex-start; gap:4px; padding:4px 10px; }
+.views-box label { font-size:11px; line-height:1.1; gap:4px; }
+.views-box legend { font-size:10px; margin-bottom:2px; }
 .period-box { flex-direction:column; width:140px; min-height:120px; justify-content:flex-start; align-items:stretch; gap:8px; }
 .period-box input[type=text]{ width:100%; }
 .period-box .period-collapse { display:flex; flex-direction:column; gap:6px; align-items:stretch; }
