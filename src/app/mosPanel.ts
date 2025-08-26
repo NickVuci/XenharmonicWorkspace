@@ -22,12 +22,15 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
   const detectBtn = root.querySelector<HTMLButtonElement>('#mos-detect-btn')!;
   const buildBtn = root.querySelector<HTMLButtonElement>('#mos-build-scale-btn')!;
   const tableBody = root.querySelector<HTMLTableSectionElement>('#mos-results tbody')!;
+  const horoCanvas = root.querySelector<HTMLCanvasElement>('#mos-horogram-canvas')!;
+  const ctx = horoCanvas.getContext('2d');
 
   let current: MosCandidate[] = [];
   let selected: MosCandidate | null = null;
 
   function formatPatternCounts(c: MosCandidate){ return `L${c.lCount} s${c.sCount}`; }
   function render(){
+  renderHorogram();
     tableBody.innerHTML = current.map(c=>{
       const sel = selected && selected.id===c.id;
       return `<tr data-id="${c.id}" style="cursor:pointer; background:${sel?'#203156':'transparent'};">`+
@@ -44,6 +47,64 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
         buildBtn.disabled = !selected; render();
       });
     });
+  }
+  function resizeHorogram(){
+    if(!ctx) return;
+    const rect = horoCanvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    horoCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
+    horoCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+    ctx.scale(dpr, dpr);
+  }
+  function renderHorogram(){
+    if(!ctx) return;
+    // Resize each draw to avoid cumulative scale transform
+    resizeHorogram();
+    const W = horoCanvas.clientWidth;
+    const H = horoCanvas.clientHeight;
+    ctx.clearRect(0,0,W,H);
+    // Background gradient subtle
+    const grad = ctx.createLinearGradient(0,0,0,H);
+    grad.addColorStop(0,'#182236'); grad.addColorStop(1,'#101a2b');
+    ctx.fillStyle = grad; ctx.fillRect(0,0,W,H);
+    if(!current.length) return;
+    // Determine max length for vertical spacing
+    const maxLen = Math.max(...current.map(c=> c.length));
+    const rowH = H / maxLen; // compress longer candidates proportionally
+    // We'll plot each candidate as a row from top (shorter) to bottom (longer)
+    // Sort by length ascending for vertical ordering
+    const ordered = [...current].sort((a,b)=> a.length - b.length);
+    const period = ordered[0].periodCents || 1200;
+    // Draw horizontal reference lines every 100 cents (if period ~1200)
+    if(period > 500){
+      ctx.strokeStyle = '#22324a'; ctx.lineWidth = 1; ctx.beginPath();
+      for(let c=0;c<=period;c+=100){
+        const x = (c/period)*W; ctx.moveTo(x,0); ctx.lineTo(x,H);
+      }
+      ctx.stroke();
+    }
+    for(const cand of ordered){
+      const yMid = (cand.length-1) * rowH + rowH/2;
+      const baseY = yMid;
+      // draw cumulative points
+      const pts = cand.cumulative;
+      // choose color gradient based on deviation
+      const dev = cand.deviationSummary.max;
+      const hue = 200; // bluish
+      const sat = 60;
+      const light = Math.max(30, 65 - Math.min(30, dev*4));
+      ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
+      const r = Math.max(2, Math.min(4, 600/period));
+      for(const pc of pts){
+        const x = (pc/period)*W;
+        ctx.beginPath(); ctx.arc(x, baseY, r, 0, Math.PI*2); ctx.fill();
+      }
+      // If selected, draw an outline boxes
+      if(selected && selected.id===cand.id){
+        ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(0, baseY - rowH/2 + 1); ctx.lineTo(W, baseY - rowH/2 + 1); ctx.lineTo(W, baseY + rowH/2 -1); ctx.lineTo(0, baseY + rowH/2 -1); ctx.closePath(); ctx.stroke();
+      }
+    }
   }
 
   function collectGeneratorInputs(): HTMLInputElement[]{
@@ -122,4 +183,6 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
 
   // Initial auto-detect so table populates immediately
   runDetect();
+  // Redraw horogram on resize
+  window.addEventListener('resize', ()=> renderHorogram());
 }
