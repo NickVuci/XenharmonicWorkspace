@@ -38,7 +38,7 @@ function makeHit(k: number, m: number, period: number, gen: number): EDHit {
   return {
     k,
     m,
-    fraction: `${m}/${k}`,
+  fraction: `${m}\\${k}`,
     generatorExact: quantizeCents(generatorExact),
     stepSize: quantizeCents(step),
     genError

@@ -61,6 +61,12 @@
   <input id="steps" type="number" value="8" min="0" step="1" title="Max generator step index (0 = unison only)" />
       <input id="generatorRoot" type="number" value="0" min="0" step="1" title="Up/Down position (root index)" />
     </div>
+    <div class="gen-subrow" style="margin-top:4px; gap:6px; align-items:center; font-size:11px;">
+      <label style="display:flex; align-items:center; gap:4px; cursor:pointer;">
+        <input id="snapED" type="checkbox" /> Snap ED
+      </label>
+      <span id="snapEDStatus" style="opacity:0.6; font-size:10px;">free</span>
+    </div>
         </div>
   <div class="gen-group" id="gen2-wrap" style="display:none">
         <label for="generator2Input">Generator 2</label>

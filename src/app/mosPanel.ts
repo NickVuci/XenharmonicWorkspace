@@ -33,11 +33,7 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
   let selected: MosCandidate | null = null;
 
   function formatPatternCounts(c: MosCandidate){
-    if((c as any).isEqualDivision){
-      // Display ED[period] using integer period cents for clarity
-      const per = Math.round(c.periodCents);
-      return `ED[${per}c]`;
-    }
+  if((c as any).isEqualDivision) return 'ED';
     return `L${c.lCount} s${c.sCount}`;
   }
   function render(){
@@ -215,26 +211,79 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
   function runDetect(){
     try {
       const levelLimit = Math.max(1, parseInt(levelInput.value,10)||1);
-      const tol = parseFloat(tolInput.value);
+  const tol = parseFloat(tolInput.value);
+  // Current generator cents (primary only for now)
+  const genInput = document.getElementById('generatorSlider') as HTMLInputElement | null;
+  const genC = genInput ? Number(genInput.value) : NaN;
       // Incrementally increase maxSteps until we have desired number of candidates or hit cap.
   const MAX_CAP = 1024; // extended safety cap for deeper MOS levels
-      let maxSteps = 2;
-      let candidates: MosCandidate[] = [];
-      const filtered: MosCandidate[] = [];
-      while(maxSteps <= MAX_CAP && filtered.length < levelLimit){
+  let maxSteps = 2;
+  let candidates: MosCandidate[] = [];
+  const filtered: MosCandidate[] = [];
+  const all: MosCandidate[] = []; // accumulate for ED post-pass
+      const ENUM_LIMIT = 64; // modest upper bound to allow future ED injection
+      while(maxSteps <= MAX_CAP && maxSteps <= ENUM_LIMIT){
         candidates = detectMOS({ generator: getSelectedGeneratorValue(), period: currentPeriod(), maxSteps, toleranceCents: tol });
         // Filter rule: keep equal divisions, all length<=2, and unbalanced two-step (L!=s)
         for(const c of candidates){
           if(filtered.some(f=> f.id===c.id)) continue; // avoid duplicates
           const any: any = c as any;
-            if(any.isEqualDivision || c.length <=2 || c.lCount !== c.sCount){
+      // Promote to ED when generator is effectively EXACT multiple of period/k (strict window < 0.0005c)
+            if(!any.isEqualDivision && isFinite(genC)){
+              const period = c.periodCents;
+              const k = c.length;
+              const step = period / k;
+              const mApprox = Math.round(genC / step);
+              if(mApprox>0 && mApprox<k){
+                const ideal = mApprox * step;
+        if(Math.abs(ideal - genC) < 0.0005){
+                  (c as any).isEqualDivision = true; // mark for display only
+                }
+              }
+            }
+            // Collect regardless for ED post processing
+            if(!all.some(a=> a.id===c.id)) all.push(c);
+            if((c as any).isEqualDivision || c.length <=2 || c.lCount !== c.sCount){
               filtered.push(c);
-              if(filtered.length >= levelLimit) break;
             }
         }
-        if(filtered.length >= levelLimit || maxSteps === MAX_CAP) break;
-        maxSteps++;
+  if(maxSteps === MAX_CAP) break;
+  maxSteps++;
       }
+      // Post-pass: ensure at least one (largest length) ED candidate included if one exists near current generator
+      const edCandidates = all.filter(c=> (c as any).isEqualDivision).sort((a,b)=> a.length - b.length);
+      if(edCandidates.length){
+        const preferred = edCandidates[edCandidates.length-1]; // largest length ED
+        const already = filtered.some(f=> f.id===preferred.id);
+        if(!already){
+          if(filtered.length >= levelLimit){
+            // Replace the last non-ED (prefer smallest-length non-ED) to keep ED visible
+            const nonEdIdx = filtered.findIndex(f=> !(f as any).isEqualDivision);
+            if(nonEdIdx>=0){
+              filtered[nonEdIdx] = preferred;
+            } else {
+              // fallback: replace last
+              filtered[filtered.length-1] = preferred;
+            }
+          } else {
+            filtered.push(preferred);
+          }
+        }
+      }
+      // Re-sort filtered by length
+      filtered.sort((a,b)=> a.length - b.length);
+      // If no ED in first N but an ED exists later, promote the first ED beyond N into view
+      const N = levelLimit;
+      const hasEDVisible = filtered.slice(0, N).some(c=> (c as any).isEqualDivision);
+      if(!hasEDVisible){
+        const edIdx = filtered.findIndex(c=> (c as any).isEqualDivision);
+        if(edIdx >= N && edIdx !== -1){
+          // Replace last slot with ED candidate
+            filtered[N-1] = filtered[edIdx];
+        }
+      }
+      // Final trim
+      if(filtered.length > N) filtered.length = N;
       current = filtered;
       if(!selected || !current.some(c=> c.id===selected!.id)){ selected = null; buildBtn.disabled = true; }
       render();

@@ -14,6 +14,7 @@ import { createViews, type ViewsController } from './app/views';
 // Side-effect import to expose MOS detector on window.__mos for early manual testing
 import './domain/mos';
 import { initMosPanel } from './app/mosPanel';
+import { shouldSnap as edShouldSnap, snapGenerator as edSnapGenerator, type EDSnapState } from './domain/equalDivision';
 
 // ---- DOM refs ----
 const chkLine   = document.querySelector<HTMLInputElement>('#view-line')!;
@@ -31,6 +32,8 @@ const stageMosWrap = document.querySelector<HTMLDivElement>('#stage-mos-wrap')!;
 const periodInput = document.querySelector<HTMLInputElement>("#periodInput")!;
 const generatorInput = document.querySelector<HTMLInputElement>("#generatorInput")!;
 const generatorSlider = document.querySelector<HTMLInputElement>("#generatorSlider")!;
+const snapEDChk = document.querySelector<HTMLInputElement>("#snapED");
+const snapEDStatus = document.querySelector<HTMLSpanElement>("#snapEDStatus");
 // Equal divisions UI
 const equalTypeSel = document.querySelector<HTMLSelectElement>("#equalType")!;
 const equalDivisionsInput = document.querySelector<HTMLInputElement>("#equalDivisions")!;
@@ -77,6 +80,8 @@ const activeIds = new Set<string>();
 // Keyboard controller
 let keyboard: KeyboardController | null = null;
 let periodShift: PeriodShiftController | null = null;
+// Equal division snapping state (primary generator only for now)
+let edSnapState: EDSnapState = { snapped:false };
 function periodMultiplier(){ return periodShift ? periodShift.getMultiplier() : 1; }
 function updatePeriodShiftUI(){ if(!periodShift){ elPeriodShift.textContent = '0 (×1.000)'; } else { elPeriodShift.textContent = `${periodShift.getShift()} (×${periodMultiplier().toFixed(3)})`; } }
 function panic(){ keyboard?.panic(); renderSelectionSummary(activeIds, coll); }
@@ -118,6 +123,13 @@ function getParams(){
   const genC = ((intervalToCents(genI) % P.periodCents) + P.periodCents) % P.periodCents;
   generatorSlider.max = P.periodCents.toString();
   generatorSlider.value = genC.toFixed(3);
+  // If ED snapping active, update status display (non-invasive; actual snapping occurs on live slider/input events)
+  if(snapEDChk?.checked){
+    // no change to input text here; handled during interactive events
+  } else {
+    edSnapState = { snapped:false };
+    if(snapEDStatus) snapEDStatus.textContent = 'free';
+  }
   if(gen2I){ const g2C = ((intervalToCents(gen2I) % P.periodCents)+P.periodCents)%P.periodCents; generator2Slider.max=P.periodCents.toString(); generator2Slider.value=g2C.toFixed(3); }
   // Sync dynamic generator sliders to new period and current input interval (mod period)
   for(const dg of dynamicGenerators){
@@ -217,6 +229,46 @@ function refreshSliderBindings(){
 refreshSliderBindings();
 periodInput.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); commitPeriod(); (e.target as HTMLElement).blur(); } });
 periodInput.addEventListener('blur', ()=> commitPeriod());
+// ED snapping interactive logic
+function applyGeneratorSnappingFromSlider(){
+  if(!snapEDChk?.checked) return;
+  try {
+    const P = getParams();
+    const genC = Number(generatorSlider.value);
+    const targetK = Math.max(2, Number(steps.value)||2); // use current steps count as desired ED length proxy
+    const period = P.periodCents;
+    const stepSize = period / targetK;
+    // We want nearest integer m so that m*stepSize approximates generator (0<m<k) and within 0.001c
+    let mApprox = Math.round(genC / stepSize);
+    if(mApprox <=0) mApprox = 1; if(mApprox >= targetK) mApprox = targetK-1;
+    const ideal = mApprox * stepSize;
+    const err = Math.abs(ideal - genC);
+    if(err <= 0.001){
+      // snap
+      const snapped = ideal;
+      generatorSlider.value = snapped.toFixed(3);
+      generatorInput.value = `${mApprox}\\${targetK}`; // backslash notation for equal division steps
+      edSnapState = { snapped:true, currentHit: { k: targetK, m: mApprox, fraction: `${mApprox}\\${targetK}`, generatorExact: snapped, stepSize, genError: err } } as any;
+      if(snapEDStatus) snapEDStatus.textContent = `ED ${targetK} (${mApprox}\\${targetK})`;
+    } else {
+      edSnapState = { snapped:false };
+      if(snapEDStatus) snapEDStatus.textContent = 'free';
+    }
+  } catch{}
+}
+if(snapEDChk){
+  snapEDChk.addEventListener('change', ()=>{
+    if(!snapEDChk.checked){ edSnapState = { snapped:false }; if(snapEDStatus) snapEDStatus.textContent='free'; }
+    else { applyGeneratorSnappingFromSlider(); rebuild(); }
+  });
+}
+generatorSlider.addEventListener('input', ()=>{ if(snapEDChk?.checked){ applyGeneratorSnappingFromSlider(); } rebuild(); });
+generatorInput.addEventListener('input', ()=>{ if(snapEDChk?.checked){ /* text edits unsnapped until blur */ edSnapState = { snapped:false }; if(snapEDStatus) snapEDStatus.textContent='free'; } });
+generatorInput.addEventListener('blur', ()=>{ if(snapEDChk?.checked){
+  // Attempt to parse new generator and apply snapping once
+  try { applyGeneratorSnappingFromSlider(); } catch{}
+  rebuild();
+} });
 volumeSlider.addEventListener('input', async ()=>{ try { const v = Number(volumeSlider.value)||0; (window as any).__setMasterVolume?.(v); } catch{} });
 volumeSlider.addEventListener('change', async ()=>{ /* ensure ctx resumed after explicit user action */ try { const ctx = (window as any).AudioContextInstance; } catch{} });
 // Collapse controls: live rebuild on toggle or tolerance tweak
