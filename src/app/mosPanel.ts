@@ -140,8 +140,8 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
         const pointR = uniformPointR;
         ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
         for(const pc of pts){
-          // Use clockwise rotation (increasing pc -> clockwise). Canvas math (+angle is CCW), so negate.
-          const ang = - (pc/period)*Math.PI*2 - Math.PI/2; // 0 at top, increasing pc rotates clockwise
+          // Adjusted: set angle so increasing pc maps to clockwise (inverted from prior behavior) 
+          const ang = (pc/period)*Math.PI*2 - Math.PI/2; // 0 at top, positive pc advances clockwise via flipped interpretation
           const x = cx + Math.cos(ang)*r; const y = cy + Math.sin(ang)*r;
           ctx.beginPath(); ctx.arc(x,y,pointR,0,Math.PI*2); ctx.fill();
         }
@@ -157,7 +157,7 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
           const pointR = uniformPointR; // same size as others (highlight via color + stroke only)
           ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
           for(const pc of pts){
-            const ang = - (pc/period)*Math.PI*2 - Math.PI/2; // clockwise orientation
+            const ang = (pc/period)*Math.PI*2 - Math.PI/2; // clockwise orientation after inversion
             const x = cx + Math.cos(ang)*r; const y = cy + Math.sin(ang)*r;
             ctx.beginPath(); ctx.arc(x,y,pointR,0,Math.PI*2); ctx.fill();
             ctx.strokeStyle='rgba(255,190,80,0.8)'; ctx.lineWidth=0.9; ctx.beginPath(); ctx.arc(x,y,pointR+1,0,Math.PI*2); ctx.stroke();

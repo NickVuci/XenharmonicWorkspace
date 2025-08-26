@@ -93,13 +93,7 @@ export function detectMOS(opts: MosDetectOptions): MosCandidate[] {
   if (!(genCents > 0) || !(periodCents > 0)) throw new Error('Generator and period must be positive.');
   let gMod = ((genCents % periodCents) + periodCents) % periodCents;
   if (gMod < EPS) throw new Error('Generator too close to unison.');
-  // Normalize generator to its interval class (always <= period/2) so that
-  // MOS "levels" (the lengths that qualify) are invariant when the caller
-  // supplies either g or its complement (period-g). Without this, using a
-  // large generator ( > period/2 ) could yield different step orderings that
-  // wobble around tolerance boundaries and produce / suppress marginal two-size
-  // detections. By folding we ensure consistent enumeration.
-  if (gMod > periodCents / 2) gMod = periodCents - gMod;
+  // No folding to interval class: preserve monotonic visual evolution past half-period.
   const out: MosCandidate[] = [];
 
   for (let k = 2; k <= maxSteps; k++) {
@@ -168,15 +162,14 @@ export function detectMOS(opts: MosDetectOptions): MosCandidate[] {
 }
 
 // Continued-fraction based fast enumeration of MOS candidate lengths.
-// For an irrational rotation α = g/period (folded to <= 1/2), the k that yield exactly two gap sizes
+// For an irrational rotation α = g/period (no folding; allows visual to extend past half period), the k that yield exactly two gap sizes
 // are the denominators q_n of convergents of α and the mediants q_n + q_{n-1}. We generate those up to maxLength.
 export function detectMOSViaCF(opts: MosDetectOptions & { maxLength: number; }): MosCandidate[] {
   const genCents = parsePitchInput(opts.generator);
   const periodCents = parsePitchInput(opts.period ?? '1200c');
   let gMod = ((genCents % periodCents) + periodCents) % periodCents;
   if (gMod < EPS) throw new Error('Generator too close to unison.');
-  if (gMod > periodCents/2) gMod = periodCents - gMod;
-  const alpha = gMod / periodCents; // in (0, 0.5]
+  const alpha = gMod / periodCents; // in (0, 1)
   const maxLength = Math.max(2, opts.maxLength|0);
   // Build continued fraction for alpha
   const a: number[] = [];
