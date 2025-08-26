@@ -5,7 +5,9 @@ export interface MosDetectOptions {
   generator: string | number; // '3/2', '702c', 702 (implied cents)
   period?: string | number;   // default 1200c
   maxSteps: number;           // search k=2..maxSteps
-  toleranceCents?: number;    // clustering tolerance (default 0.5c)
+  // toleranceCents (deprecated): previously used to allow approximate two-size clustering.
+  // Now ignored; detection requires EXACTLY two distinct step sizes (after rounding) per user spec.
+  toleranceCents?: number;
 }
 
 export interface MosCandidate {
@@ -59,33 +61,22 @@ function canonicalRotatePattern(pattern: string): { rotated: string; index: numb
   return { rotated: best, index: bestIdx };
 }
 
-function clusterTwoSizes(steps: number[], tol: number): { large: number[]; small: number[] } | null {
-  // Simple greedy clustering: first step defines cluster A; other sizes within tol join; else cluster B; else fail.
-  const a: number[] = [steps[0]];
-  let aMean = steps[0];
-  const b: number[] = [];
-  let bMean = 0;
-  for (let i = 1; i < steps.length; i++) {
-    const x = steps[i];
-    if (Math.abs(x - aMean) <= tol) {
-      a.push(x); aMean = a.reduce((p, c) => p + c, 0) / a.length; continue;
-    }
-    if (b.length === 0) { b.push(x); bMean = x; continue; }
-    if (Math.abs(x - bMean) <= tol) { b.push(x); bMean = b.reduce((p, c) => p + c, 0) / b.length; continue; }
-    return null; // third distinct size
-  }
-  if (b.length === 0) return null; // only one size -> equal division; not MOS
-  // Determine large vs small by mean
-  const aMeanFinal = a.reduce((p, c) => p + c, 0) / a.length;
-  const bMeanFinal = b.reduce((p, c) => p + c, 0) / b.length;
-  if (aMeanFinal > bMeanFinal) return { large: a, small: b }; else return { large: b, small: a };
+// No clustering tolerance now; exact two distinct step sizes required.
+function extractTwoExactSizes(steps: number[]): { large: number; small: number } | null {
+  // Round step sizes to mitigate floating micro-noise while enforcing discrete equality.
+  const rounded = steps.map(s => +s.toFixed(9));
+  const uniq = Array.from(new Set(rounded));
+  if (uniq.length !== 2) return null; // must be exactly two sizes
+  const large = Math.max(uniq[0], uniq[1]);
+  const small = Math.min(uniq[0], uniq[1]);
+  return { large, small };
 }
 
 export function detectMOS(opts: MosDetectOptions): MosCandidate[] {
   const genCents = parsePitchInput(opts.generator);
   const periodCents = parsePitchInput(opts.period ?? '1200c');
   const maxSteps = Math.max(2, opts.maxSteps|0);
-  const tol = opts.toleranceCents ?? 0.5;
+  // tolerance ignored (exact two-size requirement)
   if (!(genCents > 0) || !(periodCents > 0)) throw new Error('Generator and period must be positive.');
   let gMod = ((genCents % periodCents) + periodCents) % periodCents;
   if (gMod < EPS) throw new Error('Generator too close to unison.');
@@ -118,18 +109,17 @@ export function detectMOS(opts: MosDetectOptions): MosCandidate[] {
       steps.push(b - a);
     }
 
-    const clustered = clusterTwoSizes(steps, tol);
-    if (!clustered) continue;
-    const largeMean = clustered.large.reduce((p, c) => p + c, 0) / clustered.large.length;
-    const smallMean = clustered.small.reduce((p, c) => p + c, 0) / clustered.small.length;
+  const sizes = extractTwoExactSizes(steps);
+  if (!sizes) continue; // not exactly two sizes
+  const largeMean = sizes.large;
+  const smallMean = sizes.small;
 
     // Build pattern & deviation metrics
     let maxDev = 0; let sumSq = 0;
     const rawPattern = steps.map(s => {
-      const devLarge = Math.abs(s - largeMean);
-      const devSmall = Math.abs(s - smallMean);
-      const isLarge = devLarge <= devSmall;
-      const dev = isLarge ? devLarge : devSmall;
+      // After rounding there should be zero deviation; still compute for safety.
+      const isLarge = Math.abs(s - largeMean) < Math.abs(s - smallMean);
+      const dev = Math.min(Math.abs(s - largeMean), Math.abs(s - smallMean));
       if (dev > maxDev) maxDev = dev;
       sumSq += dev * dev;
       return isLarge ? 'L' : 's';
@@ -152,7 +142,7 @@ export function detectMOS(opts: MosDetectOptions): MosCandidate[] {
       cumulative: uniq,
       generatorCents: genCents,
       periodCents,
-      deviationSummary: { max: maxDev, rms: Math.sqrt(sumSq / steps.length) },
+  deviationSummary: { max: maxDev, rms: Math.sqrt(sumSq / steps.length) },
       rotationIndex: index,
       id: `mos-${k}-${rotated}-${index}`
     };

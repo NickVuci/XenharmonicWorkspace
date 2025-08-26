@@ -129,6 +129,7 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
         const r = radiusForIndex(i); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI*2); ctx.stroke();
       }
       // Non-selected levels' points
+      const uniformPointR = 3; // uniform point radius for all rings / selections
       for(let i=0;i<ordered.length;i++){
         const cand = ordered[i];
         if(selected && cand.id===selected.id) continue;
@@ -136,7 +137,7 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
         const pts = cand.cumulative;
         const dev = cand.deviationSummary.max;
         const hue = 200; const sat = 65; const light = Math.max(35, 70 - Math.min(35, dev*4));
-        const pointR = Math.max(2, Math.min(4, r*0.05));
+        const pointR = uniformPointR;
         ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
         for(const pc of pts){
           // Use clockwise rotation (increasing pc -> clockwise). Canvas math (+angle is CCW), so negate.
@@ -153,8 +154,7 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
           const r = radiusForIndex(idx);
           const pts = cand.cumulative;
           const hue = 42; const sat = 90; const light = 58;
-          const pointRBase = Math.max(2, Math.min(4, r*0.05));
-          const pointR = pointRBase * 1.6;
+          const pointR = uniformPointR; // same size as others (highlight via color + stroke only)
           ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
           for(const pc of pts){
             const ang = - (pc/period)*Math.PI*2 - Math.PI/2; // clockwise orientation
