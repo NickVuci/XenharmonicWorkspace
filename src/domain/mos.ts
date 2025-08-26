@@ -167,6 +167,57 @@ export function detectMOS(opts: MosDetectOptions): MosCandidate[] {
   return out;
 }
 
+// Continued-fraction based fast enumeration of MOS candidate lengths.
+// For an irrational rotation α = g/period (folded to <= 1/2), the k that yield exactly two gap sizes
+// are the denominators q_n of convergents of α and the mediants q_n + q_{n-1}. We generate those up to maxLength.
+export function detectMOSViaCF(opts: MosDetectOptions & { maxLength: number; }): MosCandidate[] {
+  const genCents = parsePitchInput(opts.generator);
+  const periodCents = parsePitchInput(opts.period ?? '1200c');
+  let gMod = ((genCents % periodCents) + periodCents) % periodCents;
+  if (gMod < EPS) throw new Error('Generator too close to unison.');
+  if (gMod > periodCents/2) gMod = periodCents - gMod;
+  const alpha = gMod / periodCents; // in (0, 0.5]
+  const maxLength = Math.max(2, opts.maxLength|0);
+  // Build continued fraction for alpha
+  const a: number[] = [];
+  let x = alpha; const MAX_TERMS = 64;
+  for (let i=0;i<MAX_TERMS && a.length < MAX_TERMS; i++) {
+    const ai = Math.floor(1 / x);
+    a.push(ai);
+    const next = 1/x - ai;
+    if (next < 1e-12) break;
+    x = next;
+    if (a.reduce((p,c)=> p * (c+1),1) > maxLength*10) break; // crude stop
+  }
+  // Generate denominators q_n
+  const q: number[] = []; // denominators
+  let qPrev = 0; let qCurr = 1;
+  for (let i=0;i<a.length;i++) {
+    const qNext = a[i]*qCurr + qPrev;
+    if (qNext > maxLength) break;
+    q.push(qNext);
+    qPrev = qCurr; qCurr = qNext;
+  }
+  // Candidate lengths are q_n and q_n + q_{n-1}
+  const lengthsSet = new Set<number>();
+  for (let i=0;i<q.length;i++) {
+    const qi = q[i]; lengthsSet.add(qi);
+    if (i>0){ const sum = qi + q[i-1]; if (sum <= maxLength) lengthsSet.add(sum); }
+  }
+  const lengths = Array.from(lengthsSet).filter(k=> k>=2).sort((a,b)=> a-b);
+  // For each predicted length, reuse core enumeration logic by calling detectMOS with maxSteps=k and filtering for that k.
+  // This avoids duplicating internal quantization logic.
+  const out: MosCandidate[] = [];
+  for (const k of lengths) {
+    const candidates = detectMOS({ generator: genCents, period: periodCents, maxSteps: k });
+    const hit = candidates.find(c=> c.length === k);
+    if (hit) out.push(hit);
+  }
+  // Ensure ordering by length
+  out.sort((a,b)=> a.length - b.length);
+  return out;
+}
+
 // Simple manual test harness (no test runner). Call window.__mosTest() after build.
 export function mosSelfTest(): string {
   const cases: Array<{ gen: string|number; per?: string|number; max: number; expectLengths: number[] }> = [

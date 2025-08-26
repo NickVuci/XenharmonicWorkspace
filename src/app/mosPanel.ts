@@ -206,7 +206,7 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
       const levelLimit = Math.max(1, parseInt(levelInput.value,10)||1);
       const tol = parseFloat(tolInput.value);
       // Incrementally increase maxSteps until we have desired number of candidates or hit cap.
-      const MAX_CAP = 64; // safety cap
+  const MAX_CAP = 1024; // extended safety cap for deeper MOS levels
       let maxSteps = 2;
       let candidates: MosCandidate[] = [];
       while(maxSteps <= MAX_CAP){
