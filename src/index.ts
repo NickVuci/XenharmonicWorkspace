@@ -11,6 +11,9 @@ import { emit, on } from './bus';
 import { initToneIfAvailable, attachAudio } from './audio';
 import { getRootTone, computePeriodFreq } from './domain/tones';
 import { createViews, type ViewsController } from './app/views';
+// Side-effect import to expose MOS detector on window.__mos for early manual testing
+import './domain/mos';
+import { initMosPanel } from './app/mosPanel';
 
 // ---- DOM refs ----
 const chkLine   = document.querySelector<HTMLInputElement>('#view-line')!;
@@ -358,6 +361,8 @@ addSecondGenBtn.addEventListener('click', ()=>{
   // Dispose views (unmount renderers & listeners) on page unload
   window.addEventListener('beforeunload', () => { try { views?.destroy(); } catch{} });
   rebuild();
+  // Initialize MOS panel UI
+  try { initMosPanel({ emit: (type,payload)=> emit(type as any,payload), getRefHz: ()=> Number(refHz.value)||392 }); } catch{}
   // Setup period shift controller first
   periodShift = createPeriodShift({
     getColl: ()=> coll,
