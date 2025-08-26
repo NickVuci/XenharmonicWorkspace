@@ -23,6 +23,8 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
   const buildBtn = root.querySelector<HTMLButtonElement>('#mos-build-scale-btn')!;
   const tableBody = root.querySelector<HTMLTableSectionElement>('#mos-results tbody')!;
   const horoCanvas = root.querySelector<HTMLCanvasElement>('#mos-horogram-canvas')!;
+  const horoContainer = root.querySelector<HTMLDivElement>('#mos-horogram')!;
+  const visModeSel = root.querySelector<HTMLSelectElement>('#mos-vis-mode');
   const ctx = horoCanvas.getContext('2d');
 
   let current: MosCandidate[] = [];
@@ -57,6 +59,7 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
     ctx.scale(dpr, dpr);
   }
   function renderHorogram(){
+  if(visModeSel && visModeSel.value !== 'horogram'){ ctx?.clearRect(0,0,horoCanvas.width,horoCanvas.height); return; }
     if(!ctx) return;
     // Resize each draw to avoid cumulative scale transform
     resizeHorogram();
@@ -180,6 +183,14 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
     const coll = buildMosToneCollection(selected, refHz);
     deps.emit('scale/update', { coll, params: { source:'mos', candidate: selected } });
   });
+
+  if(visModeSel){
+    visModeSel.addEventListener('change', ()=>{
+      const mode = visModeSel.value;
+      horoContainer.style.display = mode === 'none' ? 'none' : '';
+      renderHorogram();
+    });
+  }
 
   // Initial auto-detect so table populates immediately
   runDetect();
