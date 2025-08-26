@@ -60,7 +60,9 @@ export function initGeneratorSliders(deps: SliderDeps){
         }
         cents += (e.key==='ArrowUp'?0.001:-0.001); if(cents<0) cents=0; b.input.value=cents.toFixed(3)+'c';
         b.slider.value = cents.toFixed(3);
-        commit();
+  // Fire synthetic input so any listeners (e.g. MOS panel auto-detect) respond to micro adjust
+  b.input.dispatchEvent(new Event('input', { bubbles:true }));
+  commit();
       }
     });
     // Live sync while typing (update slider only; do NOT reformat user text until Enter/blur)
