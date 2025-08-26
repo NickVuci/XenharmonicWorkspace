@@ -138,7 +138,12 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
         const hue = 200; const sat = 65; const light = Math.max(35, 70 - Math.min(35, dev*4));
         const pointR = Math.max(2, Math.min(4, r*0.05));
         ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
-        for(const pc of pts){ const ang = (pc/period)*Math.PI*2 - Math.PI/2; const x = cx + Math.cos(ang)*r; const y = cy + Math.sin(ang)*r; ctx.beginPath(); ctx.arc(x,y,pointR,0,Math.PI*2); ctx.fill(); }
+        for(const pc of pts){
+          // Use clockwise rotation (increasing pc -> clockwise). Canvas math (+angle is CCW), so negate.
+          const ang = - (pc/period)*Math.PI*2 - Math.PI/2; // 0 at top, increasing pc rotates clockwise
+          const x = cx + Math.cos(ang)*r; const y = cy + Math.sin(ang)*r;
+          ctx.beginPath(); ctx.arc(x,y,pointR,0,Math.PI*2); ctx.fill();
+        }
       }
       // Selected level points last
       if(selected){
@@ -152,7 +157,8 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
           const pointR = pointRBase * 1.6;
           ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
           for(const pc of pts){
-            const ang = (pc/period)*Math.PI*2 - Math.PI/2; const x = cx + Math.cos(ang)*r; const y = cy + Math.sin(ang)*r;
+            const ang = - (pc/period)*Math.PI*2 - Math.PI/2; // clockwise orientation
+            const x = cx + Math.cos(ang)*r; const y = cy + Math.sin(ang)*r;
             ctx.beginPath(); ctx.arc(x,y,pointR,0,Math.PI*2); ctx.fill();
             ctx.strokeStyle='rgba(255,190,80,0.8)'; ctx.lineWidth=0.9; ctx.beginPath(); ctx.arc(x,y,pointR+1,0,Math.PI*2); ctx.stroke();
           }
