@@ -61,14 +61,27 @@ function canonicalRotatePattern(pattern: string): { rotated: string; index: numb
   return { rotated: best, index: bestIdx };
 }
 
-// No clustering tolerance now; exact two distinct step sizes required.
-function extractTwoExactSizes(steps: number[]): { large: number; small: number } | null {
-  // Round step sizes to mitigate floating micro-noise while enforcing discrete equality.
-  const rounded = steps.map(s => +s.toFixed(9));
-  const uniq = Array.from(new Set(rounded));
-  if (uniq.length !== 2) return null; // must be exactly two sizes
-  const large = Math.max(uniq[0], uniq[1]);
+// Internal numeric safeguards (NOT user tolerance)
+const QUANT_FACTOR = 1e10; // 1e-10 cent grid
+function quantize(x: number): number { return Math.round(x * QUANT_FACTOR) / QUANT_FACTOR; }
+function uniqueWithTol(vals: number[], tol: number): number[] {
+  if (!vals.length) return [];
+  const sorted = [...vals].sort((a,b)=> a-b);
+  const out = [sorted[0]];
+  let last = sorted[0];
+  for (let i=1;i<sorted.length;i++){
+    const v = sorted[i];
+    if (Math.abs(v - last) > tol) { out.push(v); last = v; }
+  }
+  return out;
+}
+function extractTwoExactSizes(steps: number[], periodCents: number): { large: number; small: number } | null {
+  const INTERNAL_TOL = Math.max(1e-8, periodCents * 1e-11); // absolute vs relative safeguard
+  const qSteps = steps.map(quantize);
+  const uniq = uniqueWithTol(qSteps, INTERNAL_TOL);
+  if (uniq.length !== 2) return null;
   const small = Math.min(uniq[0], uniq[1]);
+  const large = Math.max(uniq[0], uniq[1]);
   return { large, small };
 }
 
@@ -90,26 +103,26 @@ export function detectMOS(opts: MosDetectOptions): MosCandidate[] {
   const out: MosCandidate[] = [];
 
   for (let k = 2; k <= maxSteps; k++) {
-    // Build positions
+    // Build quantized positions (multiples of generator) and unify with tiny internal tol
+    const INTERNAL_POS_TOL = Math.max(1e-8, periodCents * 1e-11);
     const positions: number[] = [];
     for (let i = 0; i < k; i++) {
       const p = ((i * gMod) % periodCents + periodCents) % periodCents;
-      positions.push(p);
+      positions.push(quantize(p));
     }
-    positions.push(0); // ensure unison present
-    // Normalize & dedupe
-    const uniq = Array.from(new Set(positions.map(x => +x.toFixed(9)))).sort((a, b) => a - b);
+    positions.push(0);
+    const uniq = uniqueWithTol(positions, INTERNAL_POS_TOL).sort((a,b)=> a-b);
     if (uniq[0] !== 0) uniq.unshift(0);
-    if (uniq.length !== k) continue; // collision => not proper k distinct tones, skip
+    if (uniq.length !== k) continue; // collision after merge -> skip
 
-    // Steps
+    // Steps (quantized)
     const steps: number[] = [];
     for (let i = 0; i < uniq.length; i++) {
       const a = uniq[i]; const b = (i === uniq.length - 1) ? periodCents : uniq[i + 1];
-      steps.push(b - a);
+      steps.push(quantize(b - a));
     }
 
-  const sizes = extractTwoExactSizes(steps);
+  const sizes = extractTwoExactSizes(steps, periodCents);
   if (!sizes) continue; // not exactly two sizes
   const largeMean = sizes.large;
   const smallMean = sizes.small;
