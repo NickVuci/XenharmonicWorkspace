@@ -32,7 +32,14 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
   let current: MosCandidate[] = [];
   let selected: MosCandidate | null = null;
 
-  function formatPatternCounts(c: MosCandidate){ return `L${c.lCount} s${c.sCount}`; }
+  function formatPatternCounts(c: MosCandidate){
+    if((c as any).isEqualDivision){
+      // Display ED[period] using integer period cents for clarity
+      const per = Math.round(c.periodCents);
+      return `ED[${per}c]`;
+    }
+    return `L${c.lCount} s${c.sCount}`;
+  }
   function render(){
   renderHorogram();
   const levelLimit = Math.max(1, parseInt(levelInput.value,10)||1);
@@ -40,13 +47,17 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
   const visible = ordered.slice(0, levelLimit);
   tableBody.innerHTML = visible.map((c, idx)=>{
       const sel = selected && selected.id===c.id;
-      return `<tr data-id="${c.id}" style="cursor:pointer; background:${sel?'#203156':'transparent'};">`+
-    `<td style=\"padding:2px 4px;\">${idx+1}</td>`+
-    `<td style=\"padding:2px 4px;\">${c.length}</td>`+
-    `<td style=\"padding:2px 4px; font-family:monospace;\">${formatPatternCounts(c)}</td>`+
-    `<td style=\"padding:2px 4px;\">${c.largeSize.toFixed(2)}</td>`+
-    `<td style=\"padding:2px 4px;\">${c.smallSize.toFixed(2)}</td>`+
-      `</tr>`; }).join('');
+      const base = [`<td style="padding:2px 4px;">${idx+1}</td>`,
+        `<td style="padding:2px 4px;">${c.length}</td>`,
+        `<td style="padding:2px 4px; font-family:monospace;">${formatPatternCounts(c)}</td>`];
+      if((c as any).isEqualDivision){
+        base.push(`<td colspan="2" style="padding:2px 4px;">${c.largeSize.toFixed(2)}c</td>`);
+      } else {
+        base.push(`<td style="padding:2px 4px;">${c.largeSize.toFixed(2)}</td>`);
+        base.push(`<td style="padding:2px 4px;">${c.smallSize.toFixed(2)}</td>`);
+      }
+      return `<tr data-id="${c.id}" style="cursor:pointer; background:${sel?'#203156':'transparent'};">${base.join('')}</tr>`;
+    }).join('');
     tableBody.querySelectorAll('tr').forEach(tr=>{
       tr.addEventListener('click', ()=>{
         const id = tr.getAttribute('data-id');
@@ -209,12 +220,22 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
   const MAX_CAP = 1024; // extended safety cap for deeper MOS levels
       let maxSteps = 2;
       let candidates: MosCandidate[] = [];
-      while(maxSteps <= MAX_CAP){
+      const filtered: MosCandidate[] = [];
+      while(maxSteps <= MAX_CAP && filtered.length < levelLimit){
         candidates = detectMOS({ generator: getSelectedGeneratorValue(), period: currentPeriod(), maxSteps, toleranceCents: tol });
-        if(candidates.length >= levelLimit || maxSteps === MAX_CAP) break;
+        // Filter rule: keep equal divisions, all length<=2, and unbalanced two-step (L!=s)
+        for(const c of candidates){
+          if(filtered.some(f=> f.id===c.id)) continue; // avoid duplicates
+          const any: any = c as any;
+            if(any.isEqualDivision || c.length <=2 || c.lCount !== c.sCount){
+              filtered.push(c);
+              if(filtered.length >= levelLimit) break;
+            }
+        }
+        if(filtered.length >= levelLimit || maxSteps === MAX_CAP) break;
         maxSteps++;
       }
-      current = candidates;
+      current = filtered;
       if(!selected || !current.some(c=> c.id===selected!.id)){ selected = null; buildBtn.disabled = true; }
       render();
     } catch (e){ /* swallow during live typing */ }

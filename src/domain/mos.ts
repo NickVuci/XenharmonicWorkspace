@@ -24,9 +24,11 @@ export interface MosCandidate {
   deviationSummary: { max: number; rms: number };
   rotationIndex: number;       // index in original step array where canonical rotation starts
   id: string;                  // stable key
+  isEqualDivision?: boolean;   // true when all steps equal (EDO)
 }
 
 const EPS = 1e-9;
+const MIN_DIST = 1e-5; // minimum cents separation to treat two step sizes as distinct
 
 export function parsePitchInput(v: string | number): number {
   if (typeof v === 'number') return v; // assume cents already
@@ -79,6 +81,15 @@ function extractTwoExactSizes(steps: number[], periodCents: number): { large: nu
   const INTERNAL_TOL = Math.max(1e-8, periodCents * 1e-11); // absolute vs relative safeguard
   const qSteps = steps.map(quantize);
   const uniq = uniqueWithTol(qSteps, INTERNAL_TOL);
+  if (uniq.length === 1) {
+    // Check raw (unquantized) spread to see if we artificially merged two genuinely distinct sizes
+    const rawMin = Math.min(...steps); const rawMax = Math.max(...steps);
+    if (rawMax - rawMin >= MIN_DIST) {
+      // Reconstruct two sizes from raw extremes
+      return { large: rawMax, small: rawMin };
+    }
+    return null; // equal division case handled separately outside
+  }
   if (uniq.length !== 2) return null;
   const small = Math.min(uniq[0], uniq[1]);
   const large = Math.max(uniq[0], uniq[1]);
@@ -116,28 +127,40 @@ export function detectMOS(opts: MosDetectOptions): MosCandidate[] {
       steps.push(quantize(b - a));
     }
 
-  const sizes = extractTwoExactSizes(steps, periodCents);
-  if (!sizes) continue; // not exactly two sizes
-  const largeMean = sizes.large;
-  const smallMean = sizes.small;
+    const sizes = extractTwoExactSizes(steps, periodCents);
+    let isEqualDivision = false;
+    let largeMean: number; let smallMean: number;
+    if (!sizes) {
+      // If all steps equal (within MIN_DIST), treat as equal division candidate.
+      const rawMin = Math.min(...steps); const rawMax = Math.max(...steps);
+      if (Math.abs(rawMax - rawMin) < MIN_DIST/2) {
+        isEqualDivision = true;
+        largeMean = smallMean = steps[0];
+      } else {
+        continue; // neither two-size nor equal division
+      }
+    } else {
+      largeMean = sizes.large; smallMean = sizes.small;
+    }
 
     // Build pattern & deviation metrics
     let maxDev = 0; let sumSq = 0;
-    const rawPattern = steps.map(s => {
-      // After rounding there should be zero deviation; still compute for safety.
-      const isLarge = Math.abs(s - largeMean) < Math.abs(s - smallMean);
-      const dev = Math.min(Math.abs(s - largeMean), Math.abs(s - smallMean));
-      if (dev > maxDev) maxDev = dev;
-      sumSq += dev * dev;
-      return isLarge ? 'L' : 's';
-    }).join('');
+    const rawPattern = isEqualDivision
+      ? '='.repeat(steps.length)
+      : steps.map(s => {
+          const isLarge = Math.abs(s - largeMean) < Math.abs(s - smallMean);
+          const dev = Math.min(Math.abs(s - largeMean), Math.abs(s - smallMean));
+          if (dev > maxDev) maxDev = dev;
+          sumSq += dev * dev;
+          return isLarge ? 'L' : 's';
+        }).join('');
 
     const { rotated, index } = canonicalRotatePattern(rawPattern);
     // Rotate steps accordingly
     const rotSteps: number[] = [];
     for (let i = 0; i < steps.length; i++) rotSteps.push(steps[(i + index) % steps.length]);
-    const lCount = [...rotated].filter(c => c === 'L').length;
-    const sCount = rotated.length - lCount;
+  const lCount = isEqualDivision ? 0 : [...rotated].filter(c => c === 'L').length;
+  const sCount = isEqualDivision ? 0 : rotated.length - lCount;
 
     const candidate: MosCandidate = {
       length: k,
@@ -151,7 +174,8 @@ export function detectMOS(opts: MosDetectOptions): MosCandidate[] {
       periodCents,
   deviationSummary: { max: maxDev, rms: Math.sqrt(sumSq / steps.length) },
       rotationIndex: index,
-      id: `mos-${k}-${rotated}-${index}`
+  id: `mos-${k}-${rotated}-${index}${isEqualDivision?'-ED':''}`,
+  isEqualDivision
     };
     out.push(candidate);
   }
