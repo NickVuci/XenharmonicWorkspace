@@ -58,11 +58,14 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
   }
   function ensureGenOptions(){
     const inputs = collectGeneratorInputs();
-    const existing = new Set<string>();
-    genSelect.querySelectorAll('option').forEach(o=> existing.add(o.value));
-    // Rebuild to keep order matching inputs
-    genSelect.innerHTML = inputs.map((inp, idx)=> `<option value="g${idx+1}">g${idx+1}</option>`).join('');
-    if(!genSelect.value) genSelect.value = 'g1';
+    const prev = genSelect.value || 'g1';
+    const desired = inputs.map((_inp, idx)=> `g${idx+1}`);
+    // Only rebuild if counts/order changed
+    const currentVals = Array.from(genSelect.querySelectorAll('option')).map(o=> o.value);
+    let changed = currentVals.length !== desired.length || currentVals.some((v,i)=> v!==desired[i]);
+    if(!changed) return; // no rebuild required
+    genSelect.innerHTML = desired.map(v=> `<option value="${v}">${v}</option>`).join('');
+    if(desired.includes(prev)) genSelect.value = prev; else genSelect.value = 'g1';
   }
   function getSelectedGeneratorValue(): string {
     const idx = parseInt(genSelect.value.slice(1),10)-1; // g1 -> 0
@@ -79,7 +82,7 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
   function runDetect(){
     try {
       const max = parseInt(maxInput.value,10); const tol = parseFloat(tolInput.value);
-  ensureGenOptions();
+      // generator options updated elsewhere (mutation observer)
   current = detectMOS({ generator: getSelectedGeneratorValue(), period: currentPeriod(), maxSteps: max, toleranceCents: tol });
       // Preserve selection if still present
       if(!selected || !current.some(c=> c.id===selected!.id)){ selected = null; buildBtn.disabled = true; }
@@ -93,7 +96,21 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
   const observerTargets = ['generatorInput','generator2Input','periodInput'];
   observerTargets.forEach(id=>{ const el = document.getElementById(id) as HTMLElement | null; if(!el) return; el.addEventListener('input', ()=>{ runDetect(); }); el.addEventListener('change', ()=>{ runDetect(); }); });
   // Dynamic extra generators container
-  const extraWrap = document.getElementById('extra-generators'); if(extraWrap){ extraWrap.addEventListener('input', (e)=>{ if((e.target as HTMLElement).tagName==='INPUT'){ runDetect(); } }); }
+  const extraWrap = document.getElementById('extra-generators'); if(extraWrap){
+    extraWrap.addEventListener('input', (e)=>{ if((e.target as HTMLElement).tagName==='INPUT'){ runDetect(); } });
+    // Observe dynamic generator additions/removals
+    const mo = new MutationObserver(()=>{ ensureGenOptions(); runDetect(); });
+    mo.observe(extraWrap, { childList:true, subtree:false });
+  }
+  // Observe display toggle for second generator (id stable but style changes)
+  const g2Wrap = document.getElementById('gen2-wrap');
+  if(g2Wrap){
+    const ro = new MutationObserver(()=>{ ensureGenOptions(); runDetect(); });
+    ro.observe(g2Wrap, { attributes:true, attributeFilter:['style'] });
+  }
+  // If view checkbox toggled on after being off, refresh
+  const mosChk = document.getElementById('view-mos') as HTMLInputElement | null;
+  if(mosChk){ mosChk.addEventListener('change', ()=>{ if(mosChk.checked){ ensureGenOptions(); runDetect(); } }); }
 
   detectBtn.addEventListener('click', ()=>{ selected = null; buildBtn.disabled = true; runDetect(); });
 
@@ -102,4 +119,7 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
     const coll = buildMosToneCollection(selected, refHz);
     deps.emit('scale/update', { coll, params: { source:'mos', candidate: selected } });
   });
+
+  // Initial auto-detect so table populates immediately
+  runDetect();
 }
