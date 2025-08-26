@@ -24,6 +24,7 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
   const tableBody = root.querySelector<HTMLTableSectionElement>('#mos-results tbody')!;
   const horoCanvas = root.querySelector<HTMLCanvasElement>('#mos-horogram-canvas')!;
   const horoContainer = root.querySelector<HTMLDivElement>('#mos-horogram')!;
+  const visualRegion = root.querySelector<HTMLDivElement>('#mos-visual-region')!;
   const visModeSel = root.querySelector<HTMLSelectElement>('#mos-vis-mode');
   const ctx = horoCanvas.getContext('2d');
 
@@ -59,54 +60,86 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
     ctx.scale(dpr, dpr);
   }
   function renderHorogram(){
-  if(visModeSel && visModeSel.value !== 'horogram'){ ctx?.clearRect(0,0,horoCanvas.width,horoCanvas.height); return; }
     if(!ctx) return;
-    // Resize each draw to avoid cumulative scale transform
+    const mode = visModeSel?.value || 'graph';
     resizeHorogram();
     const W = horoCanvas.clientWidth;
     const H = horoCanvas.clientHeight;
     ctx.clearRect(0,0,W,H);
-    // Background gradient subtle
+    // background
     const grad = ctx.createLinearGradient(0,0,0,H);
     grad.addColorStop(0,'#182236'); grad.addColorStop(1,'#101a2b');
     ctx.fillStyle = grad; ctx.fillRect(0,0,W,H);
-    if(!current.length) return;
-    // Determine max length for vertical spacing
-    const maxLen = Math.max(...current.map(c=> c.length));
-    const rowH = H / maxLen; // compress longer candidates proportionally
-    // We'll plot each candidate as a row from top (shorter) to bottom (longer)
-    // Sort by length ascending for vertical ordering
-    const ordered = [...current].sort((a,b)=> a.length - b.length);
-    const period = ordered[0].periodCents || 1200;
-    // Draw horizontal reference lines every 100 cents (if period ~1200)
-    if(period > 500){
-      ctx.strokeStyle = '#22324a'; ctx.lineWidth = 1; ctx.beginPath();
-      for(let c=0;c<=period;c+=100){
-        const x = (c/period)*W; ctx.moveTo(x,0); ctx.lineTo(x,H);
+    if(!current.length || mode==='none') return;
+    if(mode==='graph'){
+      // existing linear graph logic
+      const maxLen = Math.max(...current.map(c=> c.length));
+      const rowH = H / maxLen;
+      const ordered = [...current].sort((a,b)=> a.length - b.length);
+      const period = ordered[0].periodCents || 1200;
+      if(period > 500){
+        ctx.strokeStyle = '#22324a'; ctx.lineWidth = 1; ctx.beginPath();
+        for(let c=0;c<=period;c+=100){ const x = (c/period)*W; ctx.moveTo(x,0); ctx.lineTo(x,H); }
+        ctx.stroke();
       }
-      ctx.stroke();
+      for(const cand of ordered){
+        const yMid = (cand.length-1) * rowH + rowH/2;
+        const pts = cand.cumulative;
+        const dev = cand.deviationSummary.max;
+        const hue = 200; const sat = 60; const light = Math.max(30, 65 - Math.min(30, dev*4));
+        ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
+        const r = Math.max(2, Math.min(4, 600/period));
+        for(const pc of pts){ const x = (pc/period)*W; ctx.beginPath(); ctx.arc(x, yMid, r, 0, Math.PI*2); ctx.fill(); }
+        if(selected && selected.id===cand.id){
+          ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(0, yMid - rowH/2 + 1); ctx.lineTo(W, yMid - rowH/2 + 1); ctx.lineTo(W, yMid + rowH/2 -1); ctx.lineTo(0, yMid + rowH/2 -1); ctx.closePath(); ctx.stroke();
+        }
+      }
+      return;
     }
-    for(const cand of ordered){
-      const yMid = (cand.length-1) * rowH + rowH/2;
-      const baseY = yMid;
-      // draw cumulative points
-      const pts = cand.cumulative;
-      // choose color gradient based on deviation
-      const dev = cand.deviationSummary.max;
-      const hue = 200; // bluish
-      const sat = 60;
-      const light = Math.max(30, 65 - Math.min(30, dev*4));
-      ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
-      const r = Math.max(2, Math.min(4, 600/period));
-      for(const pc of pts){
-        const x = (pc/period)*W;
-        ctx.beginPath(); ctx.arc(x, baseY, r, 0, Math.PI*2); ctx.fill();
+    if(mode==='horogram'){
+      // radial horogram: largest candidate gets largest radius, concentric rings for others
+      const ordered = [...current].sort((a,b)=> a.length - b.length);
+      const period = ordered[0].periodCents || 1200;
+      const cx = W/2; const cy = H/2; const maxR = Math.min(W,H)/2 - 4;
+      const minR = Math.min(14, maxR*0.2);
+      const lenValues = ordered.map(c=> c.length);
+      const minLen = Math.min(...lenValues); const maxLen = Math.max(...lenValues);
+      function radiusFor(c: MosCandidate){ if(maxLen===minLen) return maxR; const t = (c.length - minLen)/(maxLen - minLen); return minR + t*(maxR - minR); }
+      // Draw rings
+      ctx.strokeStyle = '#24354d'; ctx.lineWidth = 1;
+      for(const cand of ordered){
+        const r = radiusFor(cand);
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI*2); ctx.stroke();
       }
-      // If selected, draw an outline boxes
-      if(selected && selected.id===cand.id){
-        ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(0, baseY - rowH/2 + 1); ctx.lineTo(W, baseY - rowH/2 + 1); ctx.lineTo(W, baseY + rowH/2 -1); ctx.lineTo(0, baseY + rowH/2 -1); ctx.closePath(); ctx.stroke();
+      // Plot points along angle representing pitch position
+      for(const cand of ordered){
+        const r = radiusFor(cand);
+        const pts = cand.cumulative;
+        const dev = cand.deviationSummary.max;
+        const hue = 200; const sat = 65; const light = Math.max(35, 70 - Math.min(35, dev*4));
+        ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
+        const pointR = Math.max(2, Math.min(4, r*0.05));
+        for(const pc of pts){
+          const ang = (pc/period)*Math.PI*2 - Math.PI/2; // start top
+          const x = cx + Math.cos(ang)*r;
+          const y = cy + Math.sin(ang)*r;
+          ctx.beginPath(); ctx.arc(x,y,pointR,0,Math.PI*2); ctx.fill();
+        }
+        if(selected && selected.id===cand.id){
+          ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, r+1.5, 0, Math.PI*2); ctx.stroke();
+        }
       }
+      // Optional: draw radial spokes for selected candidate steps
+      if(selected){
+        const periodSel = selected.periodCents;
+        ctx.strokeStyle = '#405b7d'; ctx.lineWidth = 1;
+        for(const pc of selected.cumulative){
+          const ang = (pc/periodSel)*Math.PI*2 - Math.PI/2;
+          ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(cx + Math.cos(ang)*maxR, cy + Math.sin(ang)*maxR); ctx.stroke();
+        }
+      }
+      return;
     }
   }
 
@@ -187,8 +220,10 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
   if(visModeSel){
     visModeSel.addEventListener('change', ()=>{
       const mode = visModeSel.value;
-      horoContainer.style.display = mode === 'none' ? 'none' : '';
-      renderHorogram();
+  const show = mode !== 'none';
+  horoContainer.style.display = show ? '' : 'none';
+  visualRegion.style.display = show ? '' : 'none';
+  renderHorogram();
     });
   }
 
