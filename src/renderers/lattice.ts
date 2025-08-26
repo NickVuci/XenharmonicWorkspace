@@ -278,9 +278,34 @@ export function mountLattice(canvas: HTMLCanvasElement){
   });
 
   const offScale = on('scale/update', ({ coll: c })=>{ coll=c; requestDraw(); });
+  // Track activation sources so that when the virtual 'period' tone is played we also highlight the unison (1/1, id '0').
+  // We keep lightweight reference counts so releasing period does not clear an explicitly held unison, and vice‑versa.
+  let unisonPlayCount = 0;              // how many overlapping noteOn events for id '0'
+  let periodUnisonLinkCount = 0;        // how many active period noteOns are contributing to unison highlight
+  function ensureUnisonActive(){ active.add('0'); }
+  function maybeRemoveUnison(){ if(unisonPlayCount===0 && periodUnisonLinkCount===0){ active.delete('0'); } }
   const offSel = on('tone/select', ({ id })=>{ active.add(id); requestDraw(); });
-  const offOn = on('tone/noteOn', ({ id })=>{ active.add(id); requestDraw(); });
-  const offOff = on('tone/noteOff', ({ id })=>{ active.delete(id); requestDraw(); });
+  const offOn = on('tone/noteOn', ({ id })=>{
+    if(id==='0'){
+      unisonPlayCount++; ensureUnisonActive();
+    } else if(id==='period'){
+      periodUnisonLinkCount++; // highlight both period (even if no node) & unison root
+      ensureUnisonActive();
+    }
+    active.add(id);
+    requestDraw();
+  });
+  const offOff = on('tone/noteOff', ({ id })=>{
+    if(id==='0'){
+      unisonPlayCount = Math.max(0, unisonPlayCount-1);
+      maybeRemoveUnison();
+    } else if(id==='period'){
+      periodUnisonLinkCount = Math.max(0, periodUnisonLinkCount-1);
+      maybeRemoveUnison();
+    }
+    active.delete(id);
+    requestDraw();
+  });
   resize(); requestDraw();
   return ()=>{ offScale(); offSel(); offOn(); offOff(); cancelAnimationFrame(raf); if(ro) try { ro.disconnect(); } catch {}; window.removeEventListener('resize', resize); uiHandles.destroy(); canvas.removeEventListener('pointerdown', handleTriadPointerDown, true); window.removeEventListener('pointerup', handleTriadPointerUp); canvas.removeEventListener('pointerleave', handleTriadLeave); detachPointer(); };
 }
