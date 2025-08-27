@@ -2,6 +2,18 @@ import { detectMOS, MosCandidate } from '../domain/mos';
 import type { ToneCollection, Tone } from '../core/tuning';
 import { centsToHz } from '../core/tuning';
 
+// ---------------------------
+// Constants / Config
+// ---------------------------
+const MAX_STEPS_CAP = 1024;         // Safety cap for deeper MOS search
+const GRID_STEP_CENTS = 100;        // Vertical grid / background line step (graph mode)
+const HORO_BG_FALLBACK = '#0b1020'; // Fallback background color
+// Color palette (could later externalize)
+const COLOR_NON_SELECTED = { hue: 200, sat: 60 } as const;
+const COLOR_SELECTED = { hue: 42, sat: 90 } as const;
+const COLOR_RING = '#24354d';
+const COLOR_GRID = '#22324a';
+
 // Build a ToneCollection from a MOS candidate (simple linear mapping)
 export function buildMosToneCollection(candidate: MosCandidate, refHz: number = 440): ToneCollection {
   const { periodCents, cumulative } = candidate;
@@ -31,26 +43,31 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
 
   let current: MosCandidate[] = [];
   let selected: MosCandidate | null = null;
+  // Memo for avoiding redundant re-renders
+  let lastRenderSig = '';
+
+  // ---------------------------
+  // Helper Functions (pure-ish)
+  // ---------------------------
+  function getLevelLimit(): number { return Math.max(1, parseInt(levelInput.value,10)||1); }
 
   function formatPatternCounts(c: MosCandidate){
-    if((c as any).isEqualDivision){
-      // Display ED[period] using integer period cents for clarity
+    if(c.isEqualDivision){
       const per = Math.round(c.periodCents);
-      return `ED[${per}c]`;
+      return `ED[${per}c]`; // Phase 1 retains legacy format
     }
     return `L${c.lCount} s${c.sCount}`;
   }
-  function render(){
-  renderHorogram();
-  const levelLimit = Math.max(1, parseInt(levelInput.value,10)||1);
-  const ordered = [...current]; // current already sorted by length asc
-  const visible = ordered.slice(0, levelLimit);
-  tableBody.innerHTML = visible.map((c, idx)=>{
+
+  function buildTableRows(cands: MosCandidate[]): string {
+    return cands.map((c, idx)=>{
       const sel = selected && selected.id===c.id;
-      const base = [`<td style="padding:2px 4px;">${idx+1}</td>`,
+      const base: string[] = [
+        `<td style="padding:2px 4px;">${idx+1}</td>`,
         `<td style="padding:2px 4px;">${c.length}</td>`,
-        `<td style="padding:2px 4px; font-family:monospace;">${formatPatternCounts(c)}</td>`];
-      if((c as any).isEqualDivision){
+        `<td style="padding:2px 4px; font-family:monospace;">${formatPatternCounts(c)}</td>`
+      ];
+      if(c.isEqualDivision){
         base.push(`<td colspan="2" style="padding:2px 4px;">${c.largeSize.toFixed(2)}c</td>`);
       } else {
         base.push(`<td style="padding:2px 4px;">${c.largeSize.toFixed(2)}</td>`);
@@ -58,22 +75,42 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
       }
       return `<tr data-id="${c.id}" style="cursor:pointer; background:${sel?'#203156':'transparent'};">${base.join('')}</tr>`;
     }).join('');
+  }
+
+  // ---------------------------
+  // Rendering
+  // ---------------------------
+  function renderTable(){
+    const levelLimit = getLevelLimit();
+    const ordered = [...current];
+    const visible = ordered.slice(0, levelLimit);
+    // Build signature to skip redundant updates
+    const sig = visible.map(c=>c.id).join('|') + '::' + (selected? selected.id : '-');
+    if(sig === lastRenderSig) return; // nothing changed
+    lastRenderSig = sig;
+    tableBody.innerHTML = buildTableRows(visible);
     tableBody.querySelectorAll('tr').forEach(tr=>{
       tr.addEventListener('click', ()=>{
         const id = tr.getAttribute('data-id');
-    selected = current.find(c=> c.id===id) || null;
-        buildBtn.disabled = !selected; render();
+        selected = current.find(c=> c.id===id) || null;
+        buildBtn.disabled = !selected; // selection changed; no need to re-run detect
+        renderTable();
+        renderHorogram(); // highlight selection
       });
     });
   }
+
   function resizeHorogram(){
     if(!ctx) return;
     const rect = horoCanvas.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
+    // Reset transform before resizing / scaling (prevents compounding scaling)
+    ctx.setTransform(1,0,0,1,0,0);
     horoCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
     horoCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
     ctx.scale(dpr, dpr);
   }
+
   function renderHorogram(){
     if(!ctx) return;
     const mode = visModeSel?.value || 'graph';
@@ -81,103 +118,90 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
     const W = horoCanvas.clientWidth;
     const H = horoCanvas.clientHeight;
     ctx.clearRect(0,0,W,H);
-  // flat background to match app
-  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--bg') || '#0b1020';
-  ctx.fillRect(0,0,W,H);
+    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--bg') || HORO_BG_FALLBACK;
+    ctx.fillRect(0,0,W,H);
     if(!current.length || mode==='none') return;
-    const levelLimit = Math.max(1, parseInt(levelInput.value,10)||1);
+    const levelLimit = getLevelLimit();
     const drawSet = [...current].slice(0, levelLimit);
     if(mode==='graph'){
-      // Evenly spaced horizontal rows by level index (not by candidate length)
-      const ordered = [...drawSet].sort((a,b)=> a.length - b.length); // level order
+      const ordered = [...drawSet].sort((a,b)=> a.length - b.length);
       const levelCount = ordered.length || 1;
       const rowH = H / levelCount;
       const period = ordered[0].periodCents || 1200;
       if(period > 500){
-        ctx.strokeStyle = '#22324a'; ctx.lineWidth = 1; ctx.beginPath();
-        for(let c=0;c<=period;c+=100){ const x = (c/period)*W; ctx.moveTo(x,0); ctx.lineTo(x,H); }
+        ctx.strokeStyle = COLOR_GRID; ctx.lineWidth = 1; ctx.beginPath();
+        for(let c=0;c<=period;c+=GRID_STEP_CENTS){ const x = (c/period)*W; ctx.moveTo(x,0); ctx.lineTo(x,H); }
         ctx.stroke();
       }
-      // First pass: non-selected
+      // Non-selected pass
       for(let i=0;i<ordered.length;i++){
         const cand = ordered[i];
         if(selected && cand.id===selected.id) continue;
         const yMid = i * rowH + rowH/2;
         const pts = cand.cumulative;
         const dev = cand.deviationSummary.max;
-        const hue = 200; const sat = 60; const light = Math.max(30, 65 - Math.min(30, dev*4));
+        const { hue, sat } = COLOR_NON_SELECTED;
+        const light = Math.max(30, 65 - Math.min(30, dev*4));
         const r = Math.max(2, Math.min(4, 600/period));
         ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
         for(const pc of pts){ const x = (pc/period)*W; ctx.beginPath(); ctx.arc(x, yMid, r, 0, Math.PI*2); ctx.fill(); }
       }
-      // Second pass: selected (on top)
-    if(selected){
-        const selId = selected.id;
-        const cand = ordered.find(c=> c.id===selId);
+      // Selected pass
+      if(selected){
+        const cand = ordered.find(c=> c.id===selected!.id);
         if(cand){
           const yMid = (ordered.indexOf(cand)) * rowH + rowH/2;
           const pts = cand.cumulative;
-          const dev = cand.deviationSummary.max;
-      const hue = 42; const sat = 90; const light = 60;
-      const rBase = Math.max(2, Math.min(4, 600/period));
-      const r = rBase * 1.4;
+          const period = ordered[0].periodCents || 1200;
+          const { hue, sat } = COLOR_SELECTED;
+          const light = 60;
+          const rBase = Math.max(2, Math.min(4, 600/period));
+          const r = rBase * 1.4;
           ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
-      for(const pc of pts){ const x = (pc/period)*W; ctx.beginPath(); ctx.arc(x, yMid, r, 0, Math.PI*2); ctx.fill(); ctx.strokeStyle='rgba(255,190,80,0.8)'; ctx.lineWidth=0.9; ctx.beginPath(); ctx.arc(x,yMid,r+0.9,0,Math.PI*2); ctx.stroke(); }
+          for(const pc of pts){
+            const x = (pc/period)*W; ctx.beginPath(); ctx.arc(x, yMid, r, 0, Math.PI*2); ctx.fill();
+            ctx.strokeStyle='rgba(255,190,80,0.8)'; ctx.lineWidth=0.9; ctx.beginPath(); ctx.arc(x,yMid,r+0.9,0,Math.PI*2); ctx.stroke();
+          }
         }
       }
       return;
     }
     if(mode==='horogram'){
-      // Radial horogram: evenly spaced concentric rings by level index
       const ordered = [...drawSet].sort((a,b)=> a.length - b.length);
       const period = ordered[0].periodCents || 1200;
       const cx = W/2; const cy = H/2; const maxR = Math.min(W,H)/2 - 6;
       const minR = Math.min(14, maxR*0.18);
       const levelCount = ordered.length || 1;
       function radiusForIndex(i: number){ if(levelCount===1) return (minR+maxR)/2; const t = i/(levelCount-1); return minR + t*(maxR - minR); }
-      ctx.strokeStyle = '#24354d'; ctx.lineWidth = 1;
+      ctx.strokeStyle = COLOR_RING; ctx.lineWidth = 1;
+      for(let i=0;i<ordered.length;i++){ const r = radiusForIndex(i); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI*2); ctx.stroke(); }
+      const uniformPointR = 3;
+      // Non-selected
       for(let i=0;i<ordered.length;i++){
-        const r = radiusForIndex(i); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI*2); ctx.stroke();
-      }
-      // Non-selected levels' points
-      const uniformPointR = 3; // uniform point radius for all rings / selections
-      for(let i=0;i<ordered.length;i++){
-        const cand = ordered[i];
-        if(selected && cand.id===selected.id) continue;
-        const r = radiusForIndex(i);
-        const pts = cand.cumulative;
-        const dev = cand.deviationSummary.max;
-        const hue = 200; const sat = 65; const light = Math.max(35, 70 - Math.min(35, dev*4));
-        const pointR = uniformPointR;
+        const cand = ordered[i]; if(selected && cand.id===selected.id) continue;
+        const r = radiusForIndex(i); const pts = cand.cumulative; const dev = cand.deviationSummary.max;
+        const { hue, sat } = COLOR_NON_SELECTED; const light = Math.max(35, 70 - Math.min(35, dev*4));
         ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
-        for(const pc of pts){
-          // Adjusted: set angle so increasing pc maps to clockwise (inverted from prior behavior) 
-          const ang = (pc/period)*Math.PI*2 - Math.PI/2; // 0 at top, positive pc advances clockwise via flipped interpretation
-          const x = cx + Math.cos(ang)*r; const y = cy + Math.sin(ang)*r;
-          ctx.beginPath(); ctx.arc(x,y,pointR,0,Math.PI*2); ctx.fill();
-        }
+        for(const pc of pts){ const ang = (pc/period)*Math.PI*2 - Math.PI/2; const x = cx + Math.cos(ang)*r; const y = cy + Math.sin(ang)*r; ctx.beginPath(); ctx.arc(x,y,uniformPointR,0,Math.PI*2); ctx.fill(); }
       }
-      // Selected level points last
+      // Selected
       if(selected){
-        const selId = selected.id; const idx = ordered.findIndex(c=> c.id===selId);
+        const idx = ordered.findIndex(c=> c.id===selected!.id);
         if(idx>=0){
-          const cand = ordered[idx];
-          const r = radiusForIndex(idx);
-          const pts = cand.cumulative;
-          const hue = 42; const sat = 90; const light = 58;
-          const pointR = uniformPointR; // same size as others (highlight via color + stroke only)
+          const cand = ordered[idx]; const r = radiusForIndex(idx); const pts = cand.cumulative;
+          const { hue, sat } = COLOR_SELECTED; const light = 58;
           ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
-          for(const pc of pts){
-            const ang = (pc/period)*Math.PI*2 - Math.PI/2; // clockwise orientation after inversion
-            const x = cx + Math.cos(ang)*r; const y = cy + Math.sin(ang)*r;
-            ctx.beginPath(); ctx.arc(x,y,pointR,0,Math.PI*2); ctx.fill();
-            ctx.strokeStyle='rgba(255,190,80,0.8)'; ctx.lineWidth=0.9; ctx.beginPath(); ctx.arc(x,y,pointR+1,0,Math.PI*2); ctx.stroke();
-          }
+          for(const pc of pts){ const ang = (pc/period)*Math.PI*2 - Math.PI/2; const x = cx + Math.cos(ang)*r; const y = cy + Math.sin(ang)*r; ctx.beginPath(); ctx.arc(x,y,uniformPointR,0,Math.PI*2); ctx.fill(); ctx.strokeStyle='rgba(255,190,80,0.8)'; ctx.lineWidth=0.9; ctx.beginPath(); ctx.arc(x,y,uniformPointR+1,0,Math.PI*2); ctx.stroke(); }
         }
       }
-      return;
     }
   }
+
+  function renderAll(){
+    renderTable();
+    renderHorogram();
+  }
+  // (Old inline renderHorogram removed – consolidated above)
 
   function collectGeneratorInputs(): HTMLInputElement[]{
     const base: HTMLInputElement[] = [];
@@ -214,30 +238,28 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
   let autoTimer: number | undefined; // retained in case we reintroduce debounce on text inputs
   function runDetect(){
     try {
-      const levelLimit = Math.max(1, parseInt(levelInput.value,10)||1);
+      const levelLimit = getLevelLimit();
       const tol = parseFloat(tolInput.value);
       // Incrementally increase maxSteps until we have desired number of candidates or hit cap.
-  const MAX_CAP = 1024; // extended safety cap for deeper MOS levels
       let maxSteps = 2;
       let candidates: MosCandidate[] = [];
       const filtered: MosCandidate[] = [];
-      while(maxSteps <= MAX_CAP && filtered.length < levelLimit){
+      while(maxSteps <= MAX_STEPS_CAP && filtered.length < levelLimit){
         candidates = detectMOS({ generator: getSelectedGeneratorValue(), period: currentPeriod(), maxSteps, toleranceCents: tol });
         // Filter rule: keep equal divisions, all length<=2, and unbalanced two-step (L!=s)
         for(const c of candidates){
           if(filtered.some(f=> f.id===c.id)) continue; // avoid duplicates
-          const any: any = c as any;
-            if(any.isEqualDivision || c.length <=2 || c.lCount !== c.sCount){
+            if(c.isEqualDivision || c.length <=2 || c.lCount !== c.sCount){
               filtered.push(c);
               if(filtered.length >= levelLimit) break;
             }
         }
-        if(filtered.length >= levelLimit || maxSteps === MAX_CAP) break;
+        if(filtered.length >= levelLimit || maxSteps === MAX_STEPS_CAP) break;
         maxSteps++;
       }
       current = filtered;
       if(!selected || !current.some(c=> c.id===selected!.id)){ selected = null; buildBtn.disabled = true; }
-      render();
+      renderAll();
     } catch (e){ /* swallow during live typing */ }
   }
   // High-frequency updates: generatorSlider -> immediate detect; others debounced
@@ -275,10 +297,10 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
   if(visModeSel){
     visModeSel.addEventListener('change', ()=>{
       const mode = visModeSel.value;
-  const show = mode !== 'none';
-  horoContainer.style.display = show ? '' : 'none';
-  visualRegion.style.display = show ? '' : 'none';
-  renderHorogram();
+      const show = mode !== 'none';
+      horoContainer.style.display = show ? '' : 'none';
+      visualRegion.style.display = show ? '' : 'none';
+      renderHorogram();
     });
   }
 

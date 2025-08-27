@@ -27,19 +27,23 @@ Scope: Preparatory refactor & behavior plan for adding correct MOS→Equal Divis
 
 ## Refactor Steps (Phase 1: Structural Cleanup, Minimal Behavior Change)
 1. Extract helpers inside `mosPanel.ts` (or a sibling module later):
-   - `getLevelLimit()`
-   - `periodShortLabel(raw: string, periodCents: number)`
-   - `formatMosPattern(candidate, rawPeriod)`
-   - `applyEdVisibilityRule(cands: MosCandidate[]): MosCandidate[]`
-   - `buildTableRows(cands, selectionId)`
-2. Introduce constants: `MAX_STEPS_CAP`, `GRID_STEP_CENTS`, palette values.
-3. Add `resetCanvas(ctx, dpr)` to handle transform resets.
-4. Separate orchestrator `renderAll()` that calls `renderTable()` and `renderHorogram()`; `runDetect()` invokes only this.
-5. Replace `(c as any).isEqualDivision` with typed access (`isEqualDivision` already on interface definition).
-6. Isolate event setup in `setupEventListeners()` returning a cleanup (future-proof).
-7. Move detection filtering into a pure function `deriveDisplayCandidates(raw, desiredCount)`; keep core detection call simple.
-8. Add lightweight change detection: memoize last candidate ID list + selection; skip re-render if unchanged.
-9. Fix canvas scaling by resetting transform before scaling.
+   - `getLevelLimit()` (DONE)
+   - `periodShortLabel(raw: string, periodCents: number)` (PENDING – Phase 2 behavior work)
+   - `formatMosPattern(candidate, rawPeriod)` (PENDING – will replace interim `formatPatternCounts` in Phase 2)
+   - `applyEdVisibilityRule(cands: MosCandidate[]): MosCandidate[]` (PENDING – Phase 2)
+   - `buildTableRows(cands, selectionId)` (DONE – `buildTableRows` implemented; selection handled)  
+2. Introduce constants: `MAX_STEPS_CAP`, `GRID_STEP_CENTS`, palette values. (DONE)
+3. Add `resetCanvas(ctx, dpr)` to handle transform resets. (PARTIAL – logic implemented inline inside `resizeHorogram` using `ctx.setTransform`, but no standalone helper function yet.)
+4. Separate orchestrator `renderAll()` that calls `renderTable()` and `renderHorogram()`; `runDetect()` invokes only this. (DONE)
+5. Replace `(c as any).isEqualDivision` with typed access (`isEqualDivision` already on interface definition). (DONE)
+6. Isolate event setup in `setupEventListeners()` returning a cleanup (future-proof). (PENDING – current listeners still inline.)
+7. Move detection filtering into a pure function `deriveDisplayCandidates(raw, desiredCount)`; keep core detection call simple. (PENDING – filtering still embedded in `runDetect`.)
+8. Add lightweight change detection: memoize last candidate ID list + selection; skip re-render if unchanged. (DONE – via `lastRenderSig` in `renderTable`.)
+9. Fix canvas scaling by resetting transform before scaling. (DONE – `ctx.setTransform(1,0,0,1,0,0)` added.)
+
+### Phase 1 Summary
+Completed: 1 (partial), 2, 3 (inline), 4, 5, 8, 9.
+Pending for Phase 2 or a small follow-up: helper extraction for period label & pattern, ED visibility rule, event setup wrapper, pure candidate filtering function, optional dedicated `resetCanvas` helper (currently acceptable inline).
 
 ## Behavior Steps (Phase 2: ED Display Logic)
 1. Implement `periodShortLabel`:
