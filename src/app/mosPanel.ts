@@ -50,13 +50,47 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
   // Helper Functions (pure-ish)
   // ---------------------------
   function getLevelLimit(): number { return Math.max(1, parseInt(levelInput.value,10)||1); }
-
-  function formatPatternCounts(c: MosCandidate){
+  function periodShortLabel(raw: string, periodCents: number): string {
+    const s = (raw||'').trim();
+    // Ratio n/d?
+    const m = s.match(/^([0-9]+)\s*\/\s*([0-9]+)$/);
+    if(m){
+      let n = parseInt(m[1],10); let d = parseInt(m[2],10);
+      if(d>0){
+        const g = (a:number,b:number):number=> b? g(b,a%b):a;
+        const gval = g(n,d); n/=gval; d/=gval;
+        return d===1? `${n}` : `${n}/${d}`;
+      }
+    }
+    // Cents w/ c suffix
+    if(/c$/i.test(s)){
+      const num = parseFloat(s.slice(0,-1));
+      if(isFinite(num)){
+        const rounded = Math.round(num);
+        return Math.abs(num-rounded)<0.01 ? `${rounded}c` : `${num.toFixed(2)}c`;
+      }
+    }
+    // Plain number -> treat as cents
+    const num = parseFloat(s);
+    if(isFinite(num)){
+      const rounded = Math.round(num);
+      return Math.abs(num-rounded)<0.01 ? `${rounded}c` : `${num.toFixed(2)}c`;
+    }
+    // Fallback to integer period cents
+    const perInt = Math.round(periodCents);
+    return `${perInt}c`;
+  }
+  function formatMosPattern(c: MosCandidate, rawPeriod: string){
     if(c.isEqualDivision){
-      const per = Math.round(c.periodCents);
-      return `ED[${per}c]`; // Phase 1 retains legacy format
+      const label = periodShortLabel(rawPeriod, c.periodCents);
+      return `ED${label}`;
     }
     return `L${c.lCount} s${c.sCount}`;
+  }
+  function applyEdVisibilityRule(cands: MosCandidate[]): MosCandidate[] {
+    const idx = cands.findIndex(c=> c.isEqualDivision);
+    if(idx === -1) return cands;
+    return cands.slice(0, idx+1); // include first ED only, hide deeper
   }
 
   function buildTableRows(cands: MosCandidate[]): string {
@@ -65,7 +99,7 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
       const base: string[] = [
         `<td style="padding:2px 4px;">${idx+1}</td>`,
         `<td style="padding:2px 4px;">${c.length}</td>`,
-        `<td style="padding:2px 4px; font-family:monospace;">${formatPatternCounts(c)}</td>`
+        `<td style="padding:2px 4px; font-family:monospace;">${formatMosPattern(c, currentPeriod())}</td>`
       ];
       if(c.isEqualDivision){
         base.push(`<td colspan="2" style="padding:2px 4px;">${c.largeSize.toFixed(2)}c</td>`);
@@ -82,8 +116,12 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
   // ---------------------------
   function renderTable(){
     const levelLimit = getLevelLimit();
-    const ordered = [...current];
+    const ordered = applyEdVisibilityRule([...current]);
     const visible = ordered.slice(0, levelLimit);
+    // Clear selection if now hidden by ED slicing
+    if(selected && !visible.some(c=> c.id===selected!.id)){
+      selected = null; buildBtn.disabled = true;
+    }
     // Build signature to skip redundant updates
     const sig = visible.map(c=>c.id).join('|') + '::' + (selected? selected.id : '-');
     if(sig === lastRenderSig) return; // nothing changed

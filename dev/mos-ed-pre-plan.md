@@ -46,17 +46,15 @@ Completed: 1 (partial), 2, 3 (inline), 4, 5, 8, 9.
 Pending for Phase 2 or a small follow-up: helper extraction for period label & pattern, ED visibility rule, event setup wrapper, pure candidate filtering function, optional dedicated `resetCanvas` helper (currently acceptable inline).
 
 ## Behavior Steps (Phase 2: ED Display Logic)
-1. Implement `periodShortLabel`:
-   - If raw period input is ratio `n/d`, reduce; label `n` when `d=1`, else `n/d`.
-   - Else if numeric/cents, show integer `c` if near integer, else 1–2 decimals + `c`.
-2. Update `formatMosPattern`:
-   - ED: `ED<periodShortLabel>`
-   - MOS: `L{lCount} s{sCount}`.
-3. After filtering candidates but before slicing to level limit, apply `applyEdVisibilityRule`:
-   - Find index of first ED; slice array up to that index inclusive.
-4. Table generation: maintain merged step-size column for ED (`colspan=2`).
-5. Selection handling: if selected ID not in post-ED-slice list, clear selection.
-6. (Optional enhancement deferred) Adjust header when ED present—rename combined column to `Step`.
+1. Implement `periodShortLabel` (DONE)
+   - Ratio reduce; cents formatting with integer or 2 decimals (DONE)
+2. Update `formatMosPattern` (DONE)
+   - ED: `ED<periodShortLabel>` now showing e.g. `ED2` (DONE)
+3. Apply `applyEdVisibilityRule` before level limit slicing (DONE)
+   - First ED keeps; deeper hidden (DONE)
+4. Table generation merges step-size columns for ED (ALREADY EXISTING before Phase 2; retained) (DONE)
+5. Selection handling clears if hidden by ED slicing (DONE)
+6. Header rename when ED present (DEFERRED / NOT IMPLEMENTED)
 
 ## Phase 3 (Optional Enhancements)
 - Highlight ED row (background tint or icon).
