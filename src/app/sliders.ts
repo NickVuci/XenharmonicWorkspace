@@ -9,7 +9,7 @@ import {
   SLIDER_STRINGS,
   SLIDER_REGEX,
   DOM_EVENTS,
-} from '../config/constants';
+} from '../config';
 export interface GenSliderBinding {
   input: HTMLInputElement;
   slider: HTMLInputElement;

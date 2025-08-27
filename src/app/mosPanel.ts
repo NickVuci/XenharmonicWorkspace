@@ -13,7 +13,7 @@ import {
   EVENT_TYPES,
   DOM_EVENTS,
   UI_DISPLAY,
-} from '../config/constants';
+} from '../config';
 
 // Build a ToneCollection from a MOS candidate (simple linear mapping)
 export function buildMosToneCollection(candidate: MosCandidate, refHz: number = MOS_CONSTANTS.DEFAULT_REF_HZ): ToneCollection {

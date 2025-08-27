@@ -2,7 +2,7 @@ import { mountLine } from '../renderers/line';
 import { mountCircle } from '../renderers/circle';
 import { mountLattice } from '../renderers/lattice';
 import type { ToneCollection } from '../core/tuning';
-import { EVENT_TYPES, DOM_EVENTS, UI_DISPLAY } from '../config/constants';
+import { EVENT_TYPES, DOM_EVENTS, UI_DISPLAY } from '../config';
 
 export interface ViewsController {
   applyVisibility(): void;

@@ -8,7 +8,7 @@ import {
   TONE_IDS,
   EVENT_TYPES,
   WINDOW_PROPERTIES,
-} from '../config/constants';
+} from '../config';
 
 export interface KeyboardDeps {
   getColl(): ToneCollection | null;

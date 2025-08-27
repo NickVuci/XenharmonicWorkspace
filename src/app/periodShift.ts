@@ -1,5 +1,5 @@
 import type { ToneCollection } from '../core/tuning';
-import { AUDIO_CONSTANTS, PERIOD_SHIFT_CONSTANTS, WINDOW_PROPERTIES } from '../config/constants';
+import { AUDIO_CONSTANTS, PERIOD_SHIFT_CONSTANTS, WINDOW_PROPERTIES } from '../config';
 
 export interface PeriodShiftDeps {
   getColl(): ToneCollection | null;
