@@ -123,7 +123,8 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
       selected = null; buildBtn.disabled = true;
     }
     // Build signature to skip redundant updates
-    const sig = visible.map(c=>c.id).join('|') + '::' + (selected? selected.id : '-');
+  const periodSig = currentPeriod(); // include raw period so ED label updates when period text changes
+  const sig = visible.map(c=>c.id).join('|') + '::' + (selected? selected.id : '-') + '::' + periodSig;
     if(sig === lastRenderSig) return; // nothing changed
     lastRenderSig = sig;
     tableBody.innerHTML = buildTableRows(visible);
@@ -160,7 +161,8 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
     ctx.fillRect(0,0,W,H);
     if(!current.length || mode==='none') return;
     const levelLimit = getLevelLimit();
-    const drawSet = [...current].slice(0, levelLimit);
+  // Apply same ED hiding logic as table so visual rows stay in sync
+  const drawSet = applyEdVisibilityRule([...current]).slice(0, levelLimit);
     if(mode==='graph'){
       const ordered = [...drawSet].sort((a,b)=> a.length - b.length);
       const levelCount = ordered.length || 1;

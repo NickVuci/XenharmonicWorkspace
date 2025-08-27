@@ -82,12 +82,12 @@ Current header likely static in HTML. Need to dynamically set headers for step c
 6. Multi-generator mode: logic still based on selected generator's candidate set; unaffected.
 
 ## Implementation Steps
-1. Modify `formatPatternCounts` in `mosPanel.ts` to output `ED<periodLabel>` instead of `ED[###c]` format.
-2. Add helper `periodShortLabel(raw: string, periodCents: number): string` inside `initMosPanel`.
-3. Before building `visible` array, slice after first ED candidate.
-4. Ensure selection logic (`selected`) can still pick the ED row; if selection becomes invalid due to slicing, clear selection.
-5. (Optional) Adjust table header via DOM if we want a single header cell in ED row case; otherwise leave.
-6. QA: test with generator slider around values where 12-TET emerges (e.g., 700c for 3/2 context) to observe row collapse & hiding.
+1. (DONE) Replace legacy `formatPatternCounts` logic with new `formatMosPattern` to emit `ED<periodLabel>` (e.g., `ED2`, `ED1902c`). Old bracketed form `ED[###c]` removed.
+2. (DONE) Added helper `periodShortLabel(raw: string, periodCents: number): string` inside `initMosPanel` to derive compact period label.
+3. (DONE) Apply slicing after first equal division via `applyEdVisibilityRule` before level limiting.
+4. (DONE) Clear selection if it falls outside the post-ED-slice visible set; ED row remains selectable.
+5. (OPTIONAL / DEFERRED) Header adjustment for merged step column when ED present.
+6. (IN PROGRESS – manual) QA: generator sweep tests around equal-division points (e.g., ~700c for 3/2) to validate row collapse & restoration.
 
 ## Acceptance Criteria
 - When a candidate's steps all equal, its pattern cell shows `ED2` (assuming period 2/1) and its two step-size columns unify to one numeric value.
