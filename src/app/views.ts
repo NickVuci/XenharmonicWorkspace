@@ -2,6 +2,7 @@ import { mountLine } from '../renderers/line';
 import { mountCircle } from '../renderers/circle';
 import { mountLattice } from '../renderers/lattice';
 import type { ToneCollection } from '../core/tuning';
+import { EVENT_TYPES, DOM_EVENTS, UI_DISPLAY } from '../config/constants';
 
 export interface ViewsController {
   applyVisibility(): void;
@@ -34,42 +35,42 @@ export function createViews(opts: CreateViewsOpts): ViewsController {
   function applyVisibility(){
     // Line
     if(chkLine.checked){
-      stageLineWrap.style.display = '';
+      stageLineWrap.style.display = UI_DISPLAY.DEFAULT;
       if(!unmountLine) unmountLine = mountLine(canvasLine);
     } else {
-      stageLineWrap.style.display = 'none';
+      stageLineWrap.style.display = UI_DISPLAY.NONE;
       if(unmountLine){ unmountLine(); unmountLine = null; }
     }
     // Circle
     if(chkCircle.checked){
-      stageCircWrap.style.display = '';
+      stageCircWrap.style.display = UI_DISPLAY.DEFAULT;
       if(!unmountCircle) unmountCircle = mountCircle(canvasCirc);
     } else {
-      stageCircWrap.style.display = 'none';
+      stageCircWrap.style.display = UI_DISPLAY.NONE;
       if(unmountCircle){ unmountCircle(); unmountCircle = null; }
     }
     // Lattice
     if(chkLattice.checked){
-      stageLatticeWrap.style.display = '';
+      stageLatticeWrap.style.display = UI_DISPLAY.DEFAULT;
       if(!unmountLattice) unmountLattice = mountLattice(canvasLattice);
     } else {
-      stageLatticeWrap.style.display = 'none';
+      stageLatticeWrap.style.display = UI_DISPLAY.NONE;
       if(unmountLattice){ unmountLattice(); unmountLattice = null; }
     }
   // MOS stage visibility
-  stageMosWrap.style.display = chkMos.checked ? '' : 'none';
+  stageMosWrap.style.display = chkMos.checked ? UI_DISPLAY.DEFAULT : UI_DISPLAY.NONE;
     const coll = getCurrentScale();
     if(coll){
-      emit('scale/update', { coll, params: getCurrentParams() });
+    emit(EVENT_TYPES.SCALE_UPDATE, { coll, params: getCurrentParams() });
     }
   }
 
-  [chkLine, chkCircle, chkLattice, chkMos].forEach(el => el.addEventListener('change', applyVisibility));
+  [chkLine, chkCircle, chkLattice, chkMos].forEach(el => el.addEventListener(DOM_EVENTS.CHANGE, applyVisibility));
 
   return {
     applyVisibility,
     destroy(){
-  [chkLine, chkCircle, chkLattice, chkMos].forEach(el => el.removeEventListener('change', applyVisibility));
+  [chkLine, chkCircle, chkLattice, chkMos].forEach(el => el.removeEventListener(DOM_EVENTS.CHANGE, applyVisibility));
       if(unmountLine) { unmountLine(); unmountLine = null; }
       if(unmountCircle) { unmountCircle(); unmountCircle = null; }
   if(unmountLattice) { unmountLattice(); unmountLattice = null; }

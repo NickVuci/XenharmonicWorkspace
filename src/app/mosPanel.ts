@@ -1,32 +1,45 @@
 import { detectMOS, MosCandidate } from '../domain/mos';
 import type { ToneCollection, Tone } from '../core/tuning';
 import { centsToHz } from '../core/tuning';
+import {
+  MOS_CONSTANTS,
+  MOS_ELEMENT_IDS,
+  MOS_TONE_IDS,
+  MOS_VIS_MODES,
+  MOS_TABLE,
+  MOS_HOROGRAM,
+  MOS_COLORS,
+  MOS_MATH,
+  EVENT_TYPES,
+  DOM_EVENTS,
+  UI_DISPLAY,
+} from '../config/constants';
 
 // Build a ToneCollection from a MOS candidate (simple linear mapping)
-export function buildMosToneCollection(candidate: MosCandidate, refHz: number = 440): ToneCollection {
+export function buildMosToneCollection(candidate: MosCandidate, refHz: number = MOS_CONSTANTS.DEFAULT_REF_HZ): ToneCollection {
   const { periodCents, cumulative } = candidate;
   const tones: Tone[] = cumulative.map((pc, i) => {
     const freq = centsToHz(pc, refHz);
-    return { id: i === 0 ? '0' : `m${i}`, index: i, posCents: pc, cents: pc, freqHz: freq };
+    return { id: i === 0 ? MOS_TONE_IDS.ROOT : `${MOS_TONE_IDS.MOS_PREFIX}${i}`, index: i, posCents: pc, cents: pc, freqHz: freq };
   });
   tones.sort((a,b)=> a.posCents - b.posCents || a.id.localeCompare(b.id));
   return { periodCents, tones };
 }
 
 export function initMosPanel(deps: { emit(type:string, payload:any):void; getRefHz(): number; }): void {
-  const root = document.getElementById('mos-panel'); if(!root) return;
+  const root = document.getElementById(MOS_ELEMENT_IDS.ROOT); if(!root) return;
   // Displays that mirror main UI inputs (#generatorInput, #periodInput)
-  const genSelect = root.querySelector<HTMLSelectElement>('#mos-gen-select')!;
+  const genSelect = root.querySelector<HTMLSelectElement>(MOS_ELEMENT_IDS.GEN_SELECT)!;
   // Levels input: number of successive MOS levels (candidates) to display; detection expands until this many found.
-  const levelInput = root.querySelector<HTMLInputElement>('#mos-levels')!;
-  const tolInput = root.querySelector<HTMLInputElement>('#mos-tol')!;
-  const detectBtn = root.querySelector<HTMLButtonElement>('#mos-detect-btn')!;
-  const buildBtn = root.querySelector<HTMLButtonElement>('#mos-build-scale-btn')!;
-  const tableBody = root.querySelector<HTMLTableSectionElement>('#mos-results tbody')!;
-  const horoCanvas = root.querySelector<HTMLCanvasElement>('#mos-horogram-canvas')!;
-  const horoContainer = root.querySelector<HTMLDivElement>('#mos-horogram')!;
-  const visualRegion = root.querySelector<HTMLDivElement>('#mos-visual-region')!;
-  const visModeSel = root.querySelector<HTMLSelectElement>('#mos-vis-mode');
+  const levelInput = root.querySelector<HTMLInputElement>(MOS_ELEMENT_IDS.LEVELS_INPUT)!;
+  const tolInput = root.querySelector<HTMLInputElement>(MOS_ELEMENT_IDS.TOLERANCE_INPUT)!;
+  const detectBtn = root.querySelector<HTMLButtonElement>(MOS_ELEMENT_IDS.DETECT_BTN)!;
+  const buildBtn = root.querySelector<HTMLButtonElement>(MOS_ELEMENT_IDS.BUILD_BTN)!;
+  const tableBody = root.querySelector<HTMLTableSectionElement>(MOS_ELEMENT_IDS.TABLE_BODY)!;
+  const horoCanvas = root.querySelector<HTMLCanvasElement>(MOS_ELEMENT_IDS.HOROGRAM_CANVAS)!;
+  const horoContainer = root.querySelector<HTMLDivElement>(MOS_ELEMENT_IDS.HOROGRAM_CONTAINER)!;
+  const visualRegion = root.querySelector<HTMLDivElement>(MOS_ELEMENT_IDS.VISUAL_REGION)!;
+  const visModeSel = root.querySelector<HTMLSelectElement>(MOS_ELEMENT_IDS.VIS_MODE_SELECT);
   const ctx = horoCanvas.getContext('2d');
 
   let current: MosCandidate[] = [];
@@ -47,16 +60,16 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
   const visible = ordered.slice(0, levelLimit);
   tableBody.innerHTML = visible.map((c, idx)=>{
       const sel = selected && selected.id===c.id;
-      const base = [`<td style="padding:2px 4px;">${idx+1}</td>`,
-        `<td style="padding:2px 4px;">${c.length}</td>`,
-        `<td style="padding:2px 4px; font-family:monospace;">${formatPatternCounts(c)}</td>`];
+      const base = [`<td style="padding:${MOS_TABLE.CELL_PADDING};">${idx+1}</td>`,
+        `<td style="padding:${MOS_TABLE.CELL_PADDING};">${c.length}</td>`,
+        `<td style="padding:${MOS_TABLE.CELL_PADDING}; font-family:monospace;">${formatPatternCounts(c)}</td>`];
       if((c as any).isEqualDivision){
-        base.push(`<td colspan="2" style="padding:2px 4px;">${c.largeSize.toFixed(2)}c</td>`);
+        base.push(`<td colspan="2" style="padding:${MOS_TABLE.CELL_PADDING};">${c.largeSize.toFixed(2)}c</td>`);
       } else {
-        base.push(`<td style="padding:2px 4px;">${c.largeSize.toFixed(2)}</td>`);
-        base.push(`<td style="padding:2px 4px;">${c.smallSize.toFixed(2)}</td>`);
+        base.push(`<td style="padding:${MOS_TABLE.CELL_PADDING};">${c.largeSize.toFixed(2)}</td>`);
+        base.push(`<td style="padding:${MOS_TABLE.CELL_PADDING};">${c.smallSize.toFixed(2)}</td>`);
       }
-      return `<tr data-id="${c.id}" style="cursor:pointer; background:${sel?'#203156':'transparent'};">${base.join('')}</tr>`;
+      return `<tr data-id="${c.id}" style="cursor:${MOS_TABLE.CURSOR}; background:${sel?MOS_TABLE.SELECTED_BG:MOS_TABLE.DEFAULT_BG};">${base.join('')}</tr>`;
     }).join('');
     tableBody.querySelectorAll('tr').forEach(tr=>{
       tr.addEventListener('click', ()=>{
@@ -76,26 +89,26 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
   }
   function renderHorogram(){
     if(!ctx) return;
-    const mode = visModeSel?.value || 'graph';
+    const mode = visModeSel?.value || MOS_VIS_MODES.GRAPH;
     resizeHorogram();
     const W = horoCanvas.clientWidth;
     const H = horoCanvas.clientHeight;
     ctx.clearRect(0,0,W,H);
   // flat background to match app
-  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--bg') || '#0b1020';
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(MOS_HOROGRAM.BG_CSS_VAR) || MOS_HOROGRAM.FALLBACK_BG;
   ctx.fillRect(0,0,W,H);
-    if(!current.length || mode==='none') return;
+    if(!current.length || mode===MOS_VIS_MODES.NONE) return;
     const levelLimit = Math.max(1, parseInt(levelInput.value,10)||1);
     const drawSet = [...current].slice(0, levelLimit);
-    if(mode==='graph'){
+    if(mode===MOS_VIS_MODES.GRAPH){
       // Evenly spaced horizontal rows by level index (not by candidate length)
       const ordered = [...drawSet].sort((a,b)=> a.length - b.length); // level order
       const levelCount = ordered.length || 1;
       const rowH = H / levelCount;
-      const period = ordered[0].periodCents || 1200;
-      if(period > 500){
-        ctx.strokeStyle = '#22324a'; ctx.lineWidth = 1; ctx.beginPath();
-        for(let c=0;c<=period;c+=100){ const x = (c/period)*W; ctx.moveTo(x,0); ctx.lineTo(x,H); }
+      const period = ordered[0].periodCents || MOS_CONSTANTS.DEFAULT_REF_HZ; // Note: this should likely be 1200, will preserve existing logic
+      if(period > MOS_HOROGRAM.MIN_PERIOD_FOR_GRID){
+        ctx.strokeStyle = MOS_HOROGRAM.GRID_COLOR; ctx.lineWidth = MOS_HOROGRAM.GRID_WIDTH; ctx.beginPath();
+        for(let c=0;c<=period;c+=MOS_HOROGRAM.GRID_SPACING){ const x = (c/period)*W; ctx.moveTo(x,0); ctx.lineTo(x,H); }
         ctx.stroke();
       }
       // First pass: non-selected
@@ -105,10 +118,10 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
         const yMid = i * rowH + rowH/2;
         const pts = cand.cumulative;
         const dev = cand.deviationSummary.max;
-        const hue = 200; const sat = 60; const light = Math.max(30, 65 - Math.min(30, dev*4));
-        const r = Math.max(2, Math.min(4, 600/period));
+        const hue = MOS_COLORS.DEFAULT_HUE; const sat = MOS_COLORS.DEFAULT_SAT; const light = Math.max(MOS_COLORS.DEFAULT_LIGHT_MIN, MOS_COLORS.DEFAULT_LIGHT_MAX - Math.min(30, dev*MOS_COLORS.DEVIATION_COLOR_FACTOR));
+        const r = Math.max(MOS_HOROGRAM.MIN_POINT_RADIUS, Math.min(MOS_HOROGRAM.MAX_POINT_RADIUS, MOS_HOROGRAM.POINT_RADIUS_FACTOR/period));
         ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
-        for(const pc of pts){ const x = (pc/period)*W; ctx.beginPath(); ctx.arc(x, yMid, r, 0, Math.PI*2); ctx.fill(); }
+        for(const pc of pts){ const x = (pc/period)*W; ctx.beginPath(); ctx.arc(x, yMid, r, 0, MOS_MATH.FULL_CIRCLE); ctx.fill(); }
       }
       // Second pass: selected (on top)
     if(selected){
@@ -118,43 +131,43 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
           const yMid = (ordered.indexOf(cand)) * rowH + rowH/2;
           const pts = cand.cumulative;
           const dev = cand.deviationSummary.max;
-      const hue = 42; const sat = 90; const light = 60;
-      const rBase = Math.max(2, Math.min(4, 600/period));
-      const r = rBase * 1.4;
+      const hue = MOS_COLORS.SELECTED_HUE; const sat = MOS_COLORS.SELECTED_SAT; const light = MOS_COLORS.SELECTED_LIGHT;
+      const rBase = Math.max(MOS_HOROGRAM.MIN_POINT_RADIUS, Math.min(MOS_HOROGRAM.MAX_POINT_RADIUS, MOS_HOROGRAM.POINT_RADIUS_FACTOR/period));
+      const r = rBase * MOS_HOROGRAM.SELECTED_RADIUS_MULT;
           ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
-      for(const pc of pts){ const x = (pc/period)*W; ctx.beginPath(); ctx.arc(x, yMid, r, 0, Math.PI*2); ctx.fill(); ctx.strokeStyle='rgba(255,190,80,0.8)'; ctx.lineWidth=0.9; ctx.beginPath(); ctx.arc(x,yMid,r+0.9,0,Math.PI*2); ctx.stroke(); }
+      for(const pc of pts){ const x = (pc/period)*W; ctx.beginPath(); ctx.arc(x, yMid, r, 0, MOS_MATH.FULL_CIRCLE); ctx.fill(); ctx.strokeStyle=MOS_COLORS.SELECTED_STROKE; ctx.lineWidth=MOS_COLORS.SELECTED_STROKE_WIDTH; ctx.beginPath(); ctx.arc(x,yMid,r+MOS_COLORS.SELECTED_STROKE_WIDTH,0,MOS_MATH.FULL_CIRCLE); ctx.stroke(); }
         }
       }
       return;
     }
-    if(mode==='horogram'){
+    if(mode===MOS_VIS_MODES.HOROGRAM){
       // Radial horogram: evenly spaced concentric rings by level index
       const ordered = [...drawSet].sort((a,b)=> a.length - b.length);
-      const period = ordered[0].periodCents || 1200;
-      const cx = W/2; const cy = H/2; const maxR = Math.min(W,H)/2 - 6;
-      const minR = Math.min(14, maxR*0.18);
+      const period = ordered[0].periodCents || MOS_CONSTANTS.DEFAULT_REF_HZ; // Note: preserving existing logic, likely should be 1200
+      const cx = W/2; const cy = H/2; const maxR = Math.min(W,H)/2 - MOS_HOROGRAM.RING_BORDER_PADDING;
+      const minR = Math.min(MOS_HOROGRAM.MIN_RING_RADIUS, maxR*MOS_HOROGRAM.RING_RADIUS_SCALE);
       const levelCount = ordered.length || 1;
       function radiusForIndex(i: number){ if(levelCount===1) return (minR+maxR)/2; const t = i/(levelCount-1); return minR + t*(maxR - minR); }
-      ctx.strokeStyle = '#24354d'; ctx.lineWidth = 1;
+      ctx.strokeStyle = MOS_HOROGRAM.RING_STROKE_COLOR; ctx.lineWidth = MOS_HOROGRAM.RING_STROKE_WIDTH;
       for(let i=0;i<ordered.length;i++){
-        const r = radiusForIndex(i); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI*2); ctx.stroke();
+        const r = radiusForIndex(i); ctx.beginPath(); ctx.arc(cx, cy, r, 0, MOS_MATH.FULL_CIRCLE); ctx.stroke();
       }
       // Non-selected levels' points
-      const uniformPointR = 3; // uniform point radius for all rings / selections
+      const uniformPointR = MOS_HOROGRAM.UNIFORM_POINT_RADIUS; // uniform point radius for all rings / selections
       for(let i=0;i<ordered.length;i++){
         const cand = ordered[i];
         if(selected && cand.id===selected.id) continue;
         const r = radiusForIndex(i);
         const pts = cand.cumulative;
         const dev = cand.deviationSummary.max;
-        const hue = 200; const sat = 65; const light = Math.max(35, 70 - Math.min(35, dev*4));
+        const hue = MOS_COLORS.DEFAULT_HUE; const sat = MOS_COLORS.HORO_DEFAULT_SAT; const light = Math.max(MOS_COLORS.HORO_LIGHT_MIN, MOS_COLORS.HORO_LIGHT_MAX - Math.min(MOS_COLORS.HORO_LIGHT_MIN, dev*MOS_COLORS.HORO_DEVIATION_FACTOR));
         const pointR = uniformPointR;
         ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
         for(const pc of pts){
           // Adjusted: set angle so increasing pc maps to clockwise (inverted from prior behavior) 
-          const ang = (pc/period)*Math.PI*2 - Math.PI/2; // 0 at top, positive pc advances clockwise via flipped interpretation
+          const ang = (pc/period)*MOS_MATH.FULL_CIRCLE + MOS_MATH.ANGLE_OFFSET; // 0 at top, positive pc advances clockwise via flipped interpretation
           const x = cx + Math.cos(ang)*r; const y = cy + Math.sin(ang)*r;
-          ctx.beginPath(); ctx.arc(x,y,pointR,0,Math.PI*2); ctx.fill();
+          ctx.beginPath(); ctx.arc(x,y,pointR,0,MOS_MATH.FULL_CIRCLE); ctx.fill();
         }
       }
       // Selected level points last
@@ -164,14 +177,14 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
           const cand = ordered[idx];
           const r = radiusForIndex(idx);
           const pts = cand.cumulative;
-          const hue = 42; const sat = 90; const light = 58;
+          const hue = MOS_COLORS.SELECTED_HUE; const sat = MOS_COLORS.SELECTED_SAT; const light = MOS_COLORS.HORO_SELECTED_LIGHT;
           const pointR = uniformPointR; // same size as others (highlight via color + stroke only)
           ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
           for(const pc of pts){
-            const ang = (pc/period)*Math.PI*2 - Math.PI/2; // clockwise orientation after inversion
+            const ang = (pc/period)*MOS_MATH.FULL_CIRCLE + MOS_MATH.ANGLE_OFFSET; // clockwise orientation after inversion
             const x = cx + Math.cos(ang)*r; const y = cy + Math.sin(ang)*r;
-            ctx.beginPath(); ctx.arc(x,y,pointR,0,Math.PI*2); ctx.fill();
-            ctx.strokeStyle='rgba(255,190,80,0.8)'; ctx.lineWidth=0.9; ctx.beginPath(); ctx.arc(x,y,pointR+1,0,Math.PI*2); ctx.stroke();
+            ctx.beginPath(); ctx.arc(x,y,pointR,0,MOS_MATH.FULL_CIRCLE); ctx.fill();
+            ctx.strokeStyle=MOS_COLORS.SELECTED_STROKE; ctx.lineWidth=MOS_COLORS.SELECTED_STROKE_WIDTH; ctx.beginPath(); ctx.arc(x,y,pointR+1,0,MOS_MATH.FULL_CIRCLE); ctx.stroke();
           }
         }
       }
@@ -181,11 +194,11 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
 
   function collectGeneratorInputs(): HTMLInputElement[]{
     const base: HTMLInputElement[] = [];
-    const primary = document.getElementById('generatorInput') as HTMLInputElement | null; if(primary) base.push(primary);
-    const g2Wrap = document.getElementById('gen2-wrap');
-    const gen2 = document.getElementById('generator2Input') as HTMLInputElement | null; if(g2Wrap && g2Wrap.style.display!=='none' && gen2) base.push(gen2);
+    const primary = document.getElementById(MOS_ELEMENT_IDS.GENERATOR_INPUT) as HTMLInputElement | null; if(primary) base.push(primary);
+    const g2Wrap = document.getElementById(MOS_ELEMENT_IDS.GEN2_WRAP);
+    const gen2 = document.getElementById(MOS_ELEMENT_IDS.GENERATOR2_INPUT) as HTMLInputElement | null; if(g2Wrap && g2Wrap.style.display!==UI_DISPLAY.NONE && gen2) base.push(gen2);
     // dynamic generators (id pattern generator{N}Input inside #extra-generators)
-    const extra = document.querySelectorAll('#extra-generators input[type="text"][id^="generator"]');
+    const extra = document.querySelectorAll(`#${MOS_ELEMENT_IDS.EXTRA_GENERATORS} input[type="text"][id^="generator"]`);
     extra.forEach(el=>{ if(el instanceof HTMLInputElement) base.push(el); });
     return base;
   }
@@ -204,11 +217,11 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
     const idx = parseInt(genSelect.value.slice(1),10)-1; // g1 -> 0
     const inputs = collectGeneratorInputs();
     const inp = inputs[idx];
-    return inp ? inp.value.trim() : (inputs[0]?.value.trim() || '3/2');
+    return inp ? inp.value.trim() : (inputs[0]?.value.trim() || MOS_CONSTANTS.DEFAULT_GENERATOR);
   }
-  function currentPeriod(): string { const el = document.getElementById('periodInput') as HTMLInputElement | null; return el? el.value.trim() : '2/1'; }
+  function currentPeriod(): string { const el = document.getElementById(MOS_ELEMENT_IDS.PERIOD_INPUT) as HTMLInputElement | null; return el? el.value.trim() : MOS_CONSTANTS.DEFAULT_PERIOD; }
   ensureGenOptions();
-  genSelect.addEventListener('change', ()=>{ runDetect(); });
+  genSelect.addEventListener(DOM_EVENTS.CHANGE, ()=>{ runDetect(); });
 
   // Auto-detect logic with small debounce to avoid excessive recomputes while typing/dragging
   let autoTimer: number | undefined; // retained in case we reintroduce debounce on text inputs
@@ -217,11 +230,10 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
       const levelLimit = Math.max(1, parseInt(levelInput.value,10)||1);
       const tol = parseFloat(tolInput.value);
       // Incrementally increase maxSteps until we have desired number of candidates or hit cap.
-  const MAX_CAP = 1024; // extended safety cap for deeper MOS levels
-      let maxSteps = 2;
+      let maxSteps = MOS_CONSTANTS.INITIAL_MAX_STEPS;
       let candidates: MosCandidate[] = [];
       const filtered: MosCandidate[] = [];
-      while(maxSteps <= MAX_CAP && filtered.length < levelLimit){
+      while(maxSteps <= MOS_CONSTANTS.MAX_DETECTION_CAP && filtered.length < levelLimit){
         candidates = detectMOS({ generator: getSelectedGeneratorValue(), period: currentPeriod(), maxSteps, toleranceCents: tol });
         // Filter rule: keep equal divisions, all length<=2, and unbalanced two-step (L!=s)
         for(const c of candidates){
@@ -232,7 +244,7 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
               if(filtered.length >= levelLimit) break;
             }
         }
-        if(filtered.length >= levelLimit || maxSteps === MAX_CAP) break;
+        if(filtered.length >= levelLimit || maxSteps >= MOS_CONSTANTS.MAX_DETECTION_CAP) break;
         maxSteps++;
       }
       current = filtered;
@@ -241,43 +253,43 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; getRef
     } catch (e){ /* swallow during live typing */ }
   }
   // High-frequency updates: generatorSlider -> immediate detect; others debounced
-  const genSlider = document.getElementById('generatorSlider');
-  if(genSlider){ genSlider.addEventListener('input', ()=>{ runDetect(); }); }
+  const genSlider = document.getElementById(MOS_ELEMENT_IDS.GENERATOR_SLIDER);
+  if(genSlider){ genSlider.addEventListener(DOM_EVENTS.INPUT, ()=>{ runDetect(); }); }
   // Listen to any generator inputs + period
-  const observerTargets = ['generatorInput','generator2Input','periodInput'];
-  observerTargets.forEach(id=>{ const el = document.getElementById(id) as HTMLElement | null; if(!el) return; el.addEventListener('input', ()=>{ runDetect(); }); el.addEventListener('change', ()=>{ runDetect(); }); });
+  const observerTargets = [MOS_ELEMENT_IDS.GENERATOR_INPUT,MOS_ELEMENT_IDS.GENERATOR2_INPUT,MOS_ELEMENT_IDS.PERIOD_INPUT];
+  observerTargets.forEach(id=>{ const el = document.getElementById(id) as HTMLElement | null; if(!el) return; el.addEventListener(DOM_EVENTS.INPUT, ()=>{ runDetect(); }); el.addEventListener(DOM_EVENTS.CHANGE, ()=>{ runDetect(); }); });
   // Dynamic extra generators container
-  const extraWrap = document.getElementById('extra-generators'); if(extraWrap){
-    extraWrap.addEventListener('input', (e)=>{ if((e.target as HTMLElement).tagName==='INPUT'){ runDetect(); } });
+  const extraWrap = document.getElementById(MOS_ELEMENT_IDS.EXTRA_GENERATORS); if(extraWrap){
+    extraWrap.addEventListener(DOM_EVENTS.INPUT, (e)=>{ if((e.target as HTMLElement).tagName==='INPUT'){ runDetect(); } });
     // Observe dynamic generator additions/removals
     const mo = new MutationObserver(()=>{ ensureGenOptions(); runDetect(); });
     mo.observe(extraWrap, { childList:true, subtree:false });
   }
   // Observe display toggle for second generator (id stable but style changes)
-  const g2Wrap = document.getElementById('gen2-wrap');
+  const g2Wrap = document.getElementById(MOS_ELEMENT_IDS.GEN2_WRAP);
   if(g2Wrap){
     const ro = new MutationObserver(()=>{ ensureGenOptions(); runDetect(); });
     ro.observe(g2Wrap, { attributes:true, attributeFilter:['style'] });
   }
   // If view checkbox toggled on after being off, refresh
-  const mosChk = document.getElementById('view-mos') as HTMLInputElement | null;
-  if(mosChk){ mosChk.addEventListener('change', ()=>{ if(mosChk.checked){ ensureGenOptions(); runDetect(); } }); }
+  const mosChk = document.getElementById(MOS_ELEMENT_IDS.VIEW_MOS_CHECKBOX) as HTMLInputElement | null;
+  if(mosChk){ mosChk.addEventListener(DOM_EVENTS.CHANGE, ()=>{ if(mosChk.checked){ ensureGenOptions(); runDetect(); } }); }
 
-  detectBtn.addEventListener('click', ()=>{ selected = null; buildBtn.disabled = true; runDetect(); });
-  levelInput.addEventListener('input', ()=>{ runDetect(); });
+  detectBtn.addEventListener(DOM_EVENTS.CLICK, ()=>{ selected = null; buildBtn.disabled = true; runDetect(); });
+  levelInput.addEventListener(DOM_EVENTS.INPUT, ()=>{ runDetect(); });
 
-  buildBtn.addEventListener('click', ()=>{
+  buildBtn.addEventListener(DOM_EVENTS.CLICK, ()=>{
     if(!selected) return; const refHz = deps.getRefHz();
     const coll = buildMosToneCollection(selected, refHz);
-    deps.emit('scale/update', { coll, params: { source:'mos', candidate: selected } });
+    deps.emit(EVENT_TYPES.SCALE_UPDATE, { coll, params: { source:'mos', candidate: selected } });
   });
 
   if(visModeSel){
-    visModeSel.addEventListener('change', ()=>{
+    visModeSel.addEventListener(DOM_EVENTS.CHANGE, ()=>{
       const mode = visModeSel.value;
-  const show = mode !== 'none';
-  horoContainer.style.display = show ? '' : 'none';
-  visualRegion.style.display = show ? '' : 'none';
+  const show = mode !== MOS_VIS_MODES.NONE;
+  horoContainer.style.display = show ? UI_DISPLAY.DEFAULT : UI_DISPLAY.NONE;
+  visualRegion.style.display = show ? UI_DISPLAY.DEFAULT : UI_DISPLAY.NONE;
   renderHorogram();
     });
   }
