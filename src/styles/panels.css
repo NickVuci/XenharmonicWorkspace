@@ -1,0 +1,318 @@
+/* Side Panels and Sections */
+
+.side-panel {
+  background: var(--panel-bg);
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius-lg);
+  padding: var(--spacing-lg);
+}
+
+.side-panel h3 {
+  margin: 0 0 var(--spacing-md) 0;
+  color: var(--heading-color);
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+}
+
+.side-panel h4 {
+  margin: 0 0 var(--spacing-sm) 0;
+  color: var(--subheading-color);
+  font-size: var(--font-size-base);
+  font-weight: 500;
+}
+
+/* Box Components */
+.box {
+  background: var(--control-bg);
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius);
+  padding: var(--spacing-md);
+  display: flex;
+  gap: var(--spacing-md);
+}
+
+.box label {
+  color: var(--muted);
+  font-size: var(--font-size-base);
+}
+
+.box legend {
+  color: var(--subheading-color);
+  font-weight: 500;
+  font-size: var(--font-size-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+/* Views Box Specific */
+.views-box {
+  background: var(--control-bg);
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius);
+  padding: var(--spacing-md);
+}
+
+/* Period Box Specific */
+.period-box {
+  background: var(--control-bg);
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius);
+  padding: var(--spacing-md);
+}
+
+/* Settings Panel */
+.settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-lg);
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.settings-section h4 {
+  margin: 0;
+  padding-bottom: var(--spacing-xs);
+  border-bottom: 1px solid var(--border-color-light);
+  color: var(--subheading-color);
+  font-size: var(--font-size-base);
+  font-weight: 500;
+}
+
+.settings-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-md);
+}
+
+.settings-row label {
+  color: var(--ink);
+  font-size: var(--font-size-base);
+  flex: 1;
+}
+
+.settings-row input,
+.settings-row select {
+  background: var(--input-bg);
+  border: 1px solid var(--border-color);
+  color: var(--ink);
+  padding: var(--spacing-sm) var(--spacing-md);
+  border-radius: var(--border-radius);
+  width: 100px;
+}
+
+.settings-row input[type="checkbox"] {
+  width: auto;
+}
+
+.settings-row input[type="range"] {
+  width: 120px;
+}
+
+/* Info Panel */
+.info-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.info-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+
+.info-section h4 {
+  margin: 0;
+  color: var(--subheading-color);
+  font-size: var(--font-size-base);
+  font-weight: 500;
+}
+
+.info-content {
+  background: var(--info-bg);
+  border: 1px solid var(--border-color-light);
+  border-radius: var(--border-radius);
+  padding: var(--spacing-md);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  color: var(--info-text);
+}
+
+.info-content pre {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+/* Action Panel */
+.action-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.action-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+
+.action-group h4 {
+  margin: 0;
+  color: var(--subheading-color);
+  font-size: var(--font-size-base);
+  font-weight: 500;
+}
+
+.action-buttons {
+  display: flex;
+  gap: var(--spacing-sm);
+  flex-wrap: wrap;
+}
+
+.action-buttons button {
+  background: var(--btn-secondary-bg);
+  color: var(--btn-secondary-text);
+  border: 1px solid var(--btn-secondary-border);
+  padding: var(--spacing-sm) var(--spacing-md);
+  border-radius: var(--border-radius);
+  cursor: pointer;
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+}
+
+.action-buttons button:hover {
+  background: var(--btn-secondary-hover-bg);
+}
+
+.action-buttons button.primary {
+  background: var(--btn-primary-bg);
+  color: white;
+  border-color: var(--btn-primary-border);
+}
+
+.action-buttons button.primary:hover {
+  background: var(--btn-primary-hover-bg);
+}
+
+/* Status Panel */
+.status-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+
+.status-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: var(--spacing-sm);
+  background: var(--status-bg);
+  border: 1px solid var(--border-color-light);
+  border-radius: var(--border-radius);
+}
+
+.status-label {
+  color: var(--muted);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+}
+
+.status-value {
+  color: var(--ink);
+  font-size: var(--font-size-sm);
+  font-family: var(--font-mono);
+}
+
+.status-indicator {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-left: var(--spacing-sm);
+}
+
+.status-indicator.active {
+  background: var(--success-color);
+}
+
+.status-indicator.inactive {
+  background: var(--muted);
+}
+
+.status-indicator.error {
+  background: var(--danger-color);
+}
+
+/* Collapsible Panels */
+.collapsible {
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius);
+  overflow: hidden;
+}
+
+.collapsible-header {
+  background: var(--control-bg);
+  padding: var(--spacing-md);
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.collapsible-header:hover {
+  background: var(--hover-bg);
+}
+
+.collapsible-header h4 {
+  margin: 0;
+  color: var(--subheading-color);
+  font-size: var(--font-size-base);
+  font-weight: 500;
+}
+
+.collapsible-toggle {
+  color: var(--muted);
+  font-size: var(--font-size-lg);
+  transition: transform 0.2s ease;
+}
+
+.collapsible.expanded .collapsible-toggle {
+  transform: rotate(180deg);
+}
+
+.collapsible-content {
+  padding: var(--spacing-md);
+  background: var(--panel-bg);
+  display: none;
+}
+
+.collapsible.expanded .collapsible-content {
+  display: block;
+}
+
+/* Panel Grid */
+.panel-grid {
+  display: grid;
+  gap: var(--spacing-lg);
+}
+
+.panel-grid.two-column {
+  grid-template-columns: 1fr 1fr;
+}
+
+.panel-grid.three-column {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
+.panel-grid.sidebar {
+  grid-template-columns: 1fr 300px;
+}
+
+.panel-grid.main-sidebar {
+  grid-template-columns: 1fr 400px;
+}

@@ -1,0 +1,75 @@
+/* CSS Custom Properties */
+
+:root {
+  /* Color Palette */
+  --bg: #0b1020;
+  --panel: #111930;
+  --ink: #e8eefc;
+  --muted: #9bb0d9;
+  --accent: #7aa2ff;
+  --accent2: #7fff9a;
+  
+  /* Semantic Color Aliases */
+  --accent-color: var(--accent);
+  --accent-secondary: var(--accent2);
+  --panel-bg: var(--panel);
+  --heading-color: var(--ink);
+  --subheading-color: var(--muted);
+  
+  /* Component Colors */
+  --input-bg: #0f162b;
+  --border-color: #243257;
+  --border-secondary: #273a75;
+  --control-bg: color-mix(in oklab, var(--panel) 92%, black 8%);
+  --legend-bg: color-mix(in oklab, var(--panel) 90%, black 10%);
+  --stage-bg: #0d1428;
+  --stage-border: #233058;
+  --separator-color: #273a75;
+  --segment-border: #273a75;
+  
+  /* Indicator specific colors */
+  --indicator-bg: #14264a;
+  --indicator-border: #264678;
+  
+  /* Button Colors */
+  --btn-primary-bg: linear-gradient(180deg, #314da1, #2d3d91);
+  --btn-primary-border: #4057b2;
+  --btn-success-bg: linear-gradient(180deg, #2d7a4e, #256b45);
+  --btn-success-border: #2f8657;
+  --btn-danger-bg: linear-gradient(180deg, #7a2d4d, #6b2542);
+  --btn-danger-border: #865261;
+  
+  /* Table Colors */
+  --table-active-bg: #1f2d52;
+  --table-active-border: #33518f;
+  
+  /* Scrollbar Colors */
+  --scrollbar-thumb: #2c3e66;
+  --scrollbar-thumb-hover: #3e5488;
+  
+  /* Component Dimensions */
+  --gen-width: 75px;
+  --border-radius: 8px;
+  --border-radius-lg: 12px;
+  --border-radius-xl: 14px;
+  
+  /* Spacing */
+  --spacing-xs: 4px;
+  --spacing-sm: 6px;
+  --spacing-md: 8px;
+  --spacing-lg: 12px;
+  --spacing-xl: 16px;
+  
+  /* Typography */
+  --font-size-xs: 10px;
+  --font-size-sm: 11px;
+  --font-size-base: 12px;
+  --font-size-md: 14px;
+  --font-size-lg: 16px;
+  --line-height-tight: 1.1;
+  --line-height-base: 1.4;
+  
+  /* Transitions */
+  --transition-fast: 0.15s ease;
+  --transition-base: 0.25s ease;
+}

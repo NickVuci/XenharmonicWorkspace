@@ -1,0 +1,106 @@
+/* Base Styles - Reset, Typography, Layout */
+
+/* Reset */
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font: var(--font-size-md)/var(--line-height-base) system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+  color: var(--ink);
+  background: radial-gradient(90vw 90vh at 60% -10%, #142040, var(--bg));
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: var(--spacing-lg);
+}
+
+/* Typography */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  margin: 0;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+h1 {
+  font-size: var(--font-size-lg);
+  margin: 0 var(--spacing-md) 0 0;
+}
+
+h2 {
+  font-size: var(--font-size-md);
+  color: var(--muted);
+  margin: 0 0 var(--spacing-md) 0;
+}
+
+/* Layout */
+header {
+  padding: 10px var(--spacing-xl);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: stretch;
+  gap: var(--spacing-xl);
+  grid-auto-rows: 1fr;
+}
+
+.wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: var(--spacing-md);
+  padding: var(--spacing-md) var(--spacing-lg);
+  min-height: 0;
+}
+
+.stages {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--spacing-md);
+  min-height: 260px;
+}
+
+.stage {
+  position: relative;
+  background: var(--stage-bg);
+  border: 1px solid var(--stage-border);
+  border-radius: var(--border-radius-xl);
+  display: grid;
+  place-items: center;
+  padding: var(--spacing-md);
+  min-height: 260px;
+}
+
+/* Canvas */
+canvas {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--border-radius-lg);
+  display: block;
+}
+
+/* Utility Classes */
+.sep {
+  width: 1px;
+  height: 28px;
+  background: var(--border-secondary);
+  margin: 0 var(--spacing-md);
+}
+
+.hint {
+  color: var(--muted);
+  font-size: var(--font-size-base);
+  margin-top: var(--spacing-md);
+}
+
+.note {
+  color: var(--accent2);
+}

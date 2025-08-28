@@ -1,0 +1,385 @@
+/* Responsive Design */
+
+/* Mobile-first approach with progressive enhancement */
+
+/* Small devices (phones, 576px and down) */
+@media (max-width: 575.98px) {
+  body {
+    font-size: 14px;
+  }
+
+  .controls {
+    grid-template-columns: 1fr;
+    gap: var(--spacing-md);
+    padding: var(--spacing-sm);
+  }
+
+  .controls-left {
+    flex-direction: column;
+    gap: var(--spacing-md);
+  }
+
+  .compact-pg {
+    flex-direction: column;
+    gap: var(--spacing-md);
+  }
+
+  .extra-generators {
+    flex-direction: column;
+    gap: var(--spacing-md);
+  }
+
+  .panel-grid {
+    grid-template-columns: 1fr;
+    gap: var(--spacing-md);
+  }
+
+  .views-box,
+  .period-box {
+    width: 100%;
+    min-width: auto;
+  }
+
+  .gen-group input[type="text"],
+  .gen-group select {
+    width: 100%;
+  }
+
+  /* Mobile table responsiveness */
+  table {
+    font-size: var(--font-size-xs);
+  }
+
+  table thead {
+    display: none;
+  }
+
+  table tbody tr {
+    display: block;
+    border: 1px solid var(--border-color);
+    border-radius: var(--border-radius);
+    margin-bottom: var(--spacing-sm);
+    padding: var(--spacing-sm);
+  }
+
+  table tbody td {
+    display: block;
+    text-align: right;
+    padding: var(--spacing-xs) 0;
+    border: none;
+  }
+
+  table tbody td::before {
+    content: attr(data-label) ": ";
+    float: left;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .table-controls {
+    flex-direction: column;
+    gap: var(--spacing-sm);
+    align-items: stretch;
+  }
+
+  .table-search input {
+    width: 100%;
+  }
+
+  .table-pagination {
+    flex-direction: column;
+    gap: var(--spacing-sm);
+    text-align: center;
+  }
+}
+
+/* Medium devices (tablets, 576px and up) */
+@media (min-width: 576px) and (max-width: 767.98px) {
+  .controls {
+    grid-template-columns: 1fr;
+    gap: var(--spacing-lg);
+  }
+
+  .controls-left {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: var(--spacing-md);
+  }
+
+  .panel-grid.two-column,
+  .panel-grid.three-column {
+    grid-template-columns: 1fr;
+  }
+
+  .panel-grid.sidebar,
+  .panel-grid.main-sidebar {
+    grid-template-columns: 1fr;
+  }
+
+  .extra-generators {
+    flex-wrap: wrap;
+  }
+}
+
+/* Large devices (desktops, 768px and up) */
+@media (min-width: 768px) and (max-width: 991.98px) {
+  .panel-grid.three-column {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .panel-grid.sidebar {
+    grid-template-columns: 1fr 250px;
+  }
+
+  .panel-grid.main-sidebar {
+    grid-template-columns: 1fr 300px;
+  }
+}
+
+/* Extra large devices (large desktops, 992px and up) */
+@media (min-width: 992px) and (max-width: 1199.98px) {
+  .panel-grid.sidebar {
+    grid-template-columns: 1fr 280px;
+  }
+
+  .panel-grid.main-sidebar {
+    grid-template-columns: 1fr 350px;
+  }
+}
+
+/* XXL devices (larger desktops, 1200px and up) */
+@media (min-width: 1200px) {
+  .panel-grid.sidebar {
+    grid-template-columns: 1fr 300px;
+  }
+
+  .panel-grid.main-sidebar {
+    grid-template-columns: 1fr 400px;
+  }
+
+  .controls {
+    max-width: 1400px;
+    margin: 0 auto;
+  }
+}
+
+/* High DPI displays */
+@media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi) {
+  /* Ensure crisp rendering on high-DPI displays */
+  canvas {
+    image-rendering: -webkit-optimize-contrast;
+    image-rendering: crisp-edges;
+  }
+
+  /* Slightly larger touch targets */
+  button,
+  input[type="checkbox"],
+  input[type="radio"] {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .table-pagination button,
+  table button {
+    min-height: 36px;
+    min-width: 36px;
+  }
+}
+
+/* Touch device optimizations */
+@media (hover: none) and (pointer: coarse) {
+  /* Larger touch targets for touch devices */
+  button,
+  input,
+  select,
+  .clickable {
+    min-height: 44px;
+    padding: var(--spacing-sm) var(--spacing-md);
+  }
+
+  /* Remove hover effects on touch devices */
+  button:hover,
+  .clickable:hover {
+    background: initial;
+  }
+
+  /* Larger checkbox and radio buttons */
+  input[type="checkbox"],
+  input[type="radio"] {
+    transform: scale(1.3);
+  }
+
+  /* More spacing for touch interaction */
+  .controls {
+    gap: var(--spacing-xl);
+  }
+
+  .gen-group {
+    gap: var(--spacing-md);
+  }
+
+  table thead th,
+  table tbody td {
+    padding: var(--spacing-md);
+  }
+}
+
+/* Print styles */
+@media print {
+  /* Hide interactive elements */
+  button,
+  input,
+  select,
+  .no-print {
+    display: none !important;
+  }
+
+  /* Optimize for print */
+  body {
+    font-size: 12pt;
+    color: black;
+    background: white;
+  }
+
+  .controls,
+  .side-panel,
+  .box {
+    border: 1px solid black;
+    background: white;
+    box-shadow: none;
+  }
+
+  /* Ensure page breaks */
+  .panel-grid {
+    page-break-inside: avoid;
+  }
+
+  table {
+    page-break-inside: auto;
+  }
+
+  table tr {
+    page-break-inside: avoid;
+    page-break-after: auto;
+  }
+
+  table thead {
+    display: table-header-group;
+  }
+
+  table tfoot {
+    display: table-footer-group;
+  }
+
+  /* Print URLs for links */
+  a[href]:after {
+    content: " (" attr(href) ")";
+  }
+}
+
+/* Reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .loading-spinner {
+    animation: none;
+    border-top-color: var(--border-color-light);
+  }
+}
+
+/* Color scheme preferences */
+@media (prefers-color-scheme: dark) {
+  /* Dark mode overrides if not using CSS custom properties */
+  /* Note: Our app already uses CSS custom properties for theming,
+     so this is mainly for fallback support */
+}
+
+/* Contrast preferences */
+@media (prefers-contrast: high) {
+  /* High contrast mode */
+  :root {
+    --border-color: #000000;
+    --border-color-light: #333333;
+    --focus-color: #0066cc;
+    --focus-shadow: rgba(0, 102, 204, 0.5);
+  }
+
+  button,
+  input,
+  select {
+    border-width: 2px;
+  }
+
+  table {
+    border-width: 2px;
+  }
+
+  table thead th,
+  table tbody td {
+    border-width: 1px;
+  }
+}
+
+/* Orientation changes */
+@media (orientation: landscape) and (max-height: 500px) {
+  /* Landscape mobile optimization */
+  .controls {
+    padding: var(--spacing-sm);
+  }
+
+  .side-panel {
+    padding: var(--spacing-sm);
+  }
+
+  .views-box,
+  .period-box {
+    min-height: auto;
+  }
+}
+
+/* Container queries (future-proofing) */
+@supports (container-type: inline-size) {
+  .responsive-container {
+    container-type: inline-size;
+  }
+
+  @container (max-width: 400px) {
+    .controls-left {
+      flex-direction: column;
+    }
+  }
+
+  @container (max-width: 600px) {
+    .extra-generators {
+      flex-direction: column;
+    }
+  }
+}
+
+/* Viewport height utilities for mobile browsers */
+.min-h-screen {
+  min-height: 100vh;
+  min-height: 100dvh; /* Dynamic viewport height */
+}
+
+.h-screen {
+  height: 100vh;
+  height: 100dvh; /* Dynamic viewport height */
+}
+
+/* Safe area insets for devices with notches */
+@supports (padding: max(0px)) {
+  .safe-area-inset {
+    padding-left: max(var(--spacing-md), env(safe-area-inset-left));
+    padding-right: max(var(--spacing-md), env(safe-area-inset-right));
+    padding-top: max(var(--spacing-md), env(safe-area-inset-top));
+    padding-bottom: max(var(--spacing-md), env(safe-area-inset-bottom));
+  }
+}
