@@ -15,13 +15,39 @@ function getCtx(){
 }
 export async function resumeCtx(){ try { const ctx = getCtx(); if(ctx.state==='suspended'){ await ctx.resume(); if((window as any)._audioDebug) console.log('[audio] resumed'); } } catch{} }
 let toneReady = false as boolean; let synth: any = null;
+let waveform: string = 'sine';
+
+export function setWaveform(w: string){
+  waveform = w;
+  // Rebuild Tone.js synth if using Tone variants
+  try{
+    if(toneReady){
+      const Tone = (window as any).Tone;
+      if(!Tone) return;
+      if(w==='fm'){
+        synth?.dispose?.();
+        synth = new Tone.FMSynth({ modulationIndex: 6, envelope:{ attack:0.01, decay:0.04, sustain:0, release:0.08 } }).toDestination();
+      } else if(w==='am'){
+        synth?.dispose?.();
+        synth = new Tone.AMSynth({ envelope:{ attack:0.01, decay:0.04, sustain:0, release:0.08 } }).toDestination();
+      } else {
+        // Standard oscillator type for basic synth
+        synth?.dispose?.();
+        synth = new Tone.Synth({ oscillator:{ type: w }, envelope:{ attack:0.005, decay:0.03, sustain:0.0, release:0.06 } }).toDestination();
+      }
+    }
+  }catch{}
+}
 
 export async function initToneIfAvailable(){
   try{
     const Tone = (window as any).Tone;
     if (Tone){
       await Tone.start();
-      synth = new Tone.Synth({ oscillator: { type: "sine" }, envelope: { attack: 0.005, decay: 0.03, sustain: 0.0, release: 0.06 } }).toDestination();
+  // Create initial synth respecting selected waveform
+  if(waveform==='fm') synth = new Tone.FMSynth({ modulationIndex:6, envelope:{ attack:0.01, decay:0.04, sustain:0, release:0.08 } }).toDestination();
+  else if(waveform==='am') synth = new Tone.AMSynth({ envelope:{ attack:0.01, decay:0.04, sustain:0, release:0.08 } }).toDestination();
+  else synth = new Tone.Synth({ oscillator: { type: waveform }, envelope: { attack: 0.005, decay: 0.03, sustain: 0.0, release: 0.06 } }).toDestination();
       toneReady = true;
     }
   }catch{ toneReady=false; }
@@ -57,8 +83,10 @@ export function attachAudio(){
     if (toneReady && synth){ synth.triggerAttack(freqHz, undefined, 0.85); (synth as any)._polyTracking ??= new Set(); (synth as any)._polyTracking.add(id); return; }
     const ctx = getCtx();
     if (ctx.state === 'suspended') { ctx.resume().catch(()=>{}); }
-    const o = ctx.createOscillator(); const g = ctx.createGain();
-    o.type='sine'; o.frequency.setValueAtTime(freqHz, ctx.currentTime);
+  const o = ctx.createOscillator(); const g = ctx.createGain();
+  // Only basic OscillatorNode waveforms supported here
+  o.type = (['sine','square','sawtooth','triangle'] as any).includes(waveform) ? waveform as OscillatorType : 'sine';
+  o.frequency.setValueAtTime(freqHz, ctx.currentTime);
     const now=ctx.currentTime; const a=0.01; const peak=0.22;
     g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(peak, now+a);
   // route through masterGain

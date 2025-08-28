@@ -8,7 +8,7 @@ import { initGeneratorSliders } from './app/sliders';
 // ratioApprox helpers removed (unused)
 import { renderPitchTable as paRenderTable, updatePitchTableHz as paUpdateHz, renderSelectionSummary as paRenderSelection, highlightActive } from './pitchAnalysis';
 import { emit, on } from './bus';
-import { initToneIfAvailable, attachAudio } from './audio';
+import { initToneIfAvailable, attachAudio, setWaveform } from './audio';
 import { getRootTone, computePeriodFreq } from './domain/tones';
 import { createViews, type ViewsController } from './app/views';
 // Side-effect import to expose MOS detector on window.__mos for early manual testing
@@ -46,6 +46,7 @@ const extraGeneratorsWrap = document.querySelector<HTMLDivElement>("#extra-gener
 const steps = document.querySelector<HTMLInputElement>("#steps")!;
 const generatorRoot = document.querySelector<HTMLInputElement>("#generatorRoot")!;
 const refHz = document.querySelector<HTMLInputElement>("#refHz")!;
+const waveformSelect = document.querySelector<HTMLSelectElement>("#waveformSelect")!;
 const volumeSlider = document.querySelector<HTMLInputElement>("#volume")!;
 // Deprecated collapse controls (fully disabled)
 // const collapseToggle = document.querySelector<HTMLInputElement>("#collapseToggle");
@@ -244,6 +245,8 @@ periodInput.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefau
 periodInput.addEventListener('blur', ()=> commitPeriod());
 volumeSlider.addEventListener('input', async ()=>{ try { const v = Number(volumeSlider.value)||0; (window as any).__setMasterVolume?.(v); } catch{} });
 volumeSlider.addEventListener('change', async ()=>{ /* ensure ctx resumed after explicit user action */ try { const ctx = (window as any).AudioContextInstance; } catch{} });
+// Waveform selection
+waveformSelect.addEventListener('change', ()=>{ setWaveform(waveformSelect.value); });
 // Collapse controls: live rebuild on toggle or tolerance tweak
 // Collapse listeners removed (feature deprecated)
 // if(collapseToggle) collapseToggle.addEventListener('change', rebuild);

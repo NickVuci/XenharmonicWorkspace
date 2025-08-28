@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Xenharmonic Applet – Line & Circle (MVP)</title>
+  <link rel="stylesheet" href="/src/styles/index.css" />
+</head>
+<body>
+  <header>
+    <!-- Main top controls + right side panel -->
+    <div class="controls">
+      <div class="controls-left">
+        <div class="gen-group views-group">
+          <label>Views</label>
+          <button type="button" id="view-line" class="view-btn active" data-view="line">Line</button>
+          <button type="button" id="view-circle" class="view-btn active" data-view="circle">Circle</button>
+          <button type="button" id="view-lattice" class="view-btn active" data-view="lattice">Lattice</button>
+          <button type="button" id="view-mos" class="view-btn active" data-view="mos">MOS</button>
+        </div>
+        <div class="gen-group period-group">
+          <label>Period</label>
+          <input id="periodInput" type="text" value="2/1" title="Enter ratio (e.g. 3/2) or cents (e.g. 1200c)" />
+          <!-- Deprecated collapse controls (kept for reference) -->
+          <!--
+          <div class="collapse-controls period-collapse">
+            <label class="collapse-row" title="Collapse near-duplicate tones within tolerance">
+              <input id="collapseToggle" type="checkbox" />
+              <span>Collapse</span>
+            </label>
+            <div class="collapse-tolerance-row">
+              <span class="unit-label">cents</span>
+              <input id="collapseTolerance" type="number" value="0.5" min="0" step="0.1" title="Tolerance in cents for collapsing (0 disables)" />
+            </div>
+          </div>
+          -->
+          <!-- Period shift indicator relocated here -->
+          <div class="shift-indicator" style="margin-top:4px;" title="Current transposition in whole periods (Arrow Up/Down)">
+            <span>Period Shift</span>
+            <strong id="periodShiftIndicator">0 (×1.000)</strong>
+          </div>
+        </div>
+        <button id="addSecondGenBtn" type="button" title="Add Generator" class="add-gen-btn" style="align-self:flex-start;">Add Generator</button>
+      </div>
+      <div class="controls-main">
+  <div class="compact-pg">
+    <div class="gen-group equal-group" id="equalDivisions-wrap">
+  <label for="equalType">Equal Division</label>
+    <select id="equalType" title="Equal division method">
+      <option value="log" selected>Logarithmic</option>
+      <option value="otonal">Otonal (Arithmetic)</option>
+      <option value="utonal">Utonal (Reciprocal)</option>
+    </select>
+    <input id="equalDivisions" type="number" value="12" min="1" step="1" title="Number of equal divisions" />
+    <div class="overlay-row" style="display:flex; gap:10px; align-items:center; margin-top:4px;">
+      <button type="button" id="equalPoints" class="view-btn" data-overlay="points">Points</button>
+      <button type="button" id="equalLines" class="view-btn" data-overlay="lines">Lines</button>
+    </div>
+        </div>
+        <div class="gen-group" id="generator1-wrap">
+    <label for="generatorInput">Generator</label>
+    <input id="generatorInput" type="text" value="3/2" title="Enter ratio (e.g. 5/4) or cents (e.g. 702c)" />
+    <input id="generatorSlider" class="generator-slider" type="range" min="0" max="1200" step="0.001" value="701.955" title="Generator within period (moves sets generator in cents)" />
+    <div class="gen-subrow">
+  <input id="steps" type="number" value="8" min="0" step="1" title="Max generator step index (0 = unison only)" />
+      <input id="generatorRoot" type="number" value="0" min="0" step="1" title="Up/Down position (root index)" />
+    </div>
+        </div>
+  <div class="gen-group" id="gen2-wrap" style="display:none">
+        <label for="generator2Input">Generator 2</label>
+        <input id="generator2Input" type="text" value="5/4" title="Second generator ratio or cents" />
+        <input id="generator2Slider" class="generator-slider" type="range" min="0" max="1200" step="0.001" value="386.314" title="Second generator within period (cents)" />
+        <div class="gen-subrow">
+          <input id="steps2" type="number" value="8" min="0" step="1" title="Max generator 2 step index (0 = unison only)" />
+          <input id="generator2Root" type="number" value="0" min="0" step="1" title="Root index for generator 2" />
+        </div>
+        </div>
+  <div id="extra-generators" class="extra-generators"></div>
+      </div>
+      </div>
+    </div>
+    <div id="right-top-panel" class="side-panel" aria-label="Performance Controls">
+      <div class="panel-section panel-volume">
+        <label for="volume" class="small-label" title="Master volume (starts muted for safety)">Volume</label>
+        <input id="volume" type="range" min="0" max="1" step="0.001" value="0" />
+      </div>
+      <div class="panel-section panel-refhz">
+        <label for="refHz" class="small-label">Ref Hz</label>
+        <input id="refHz" type="number" value="392" step="0.1" title="Reference frequency for 1/1" />
+        <label for="waveformSelect" class="small-label" style="margin-top:4px;">Wave</label>
+        <select id="waveformSelect" title="Waveform / synth type" style="background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:24px;font-size:11px;padding:0 4px;">
+          <option value="sine" selected>Sine</option>
+          <option value="square">Square</option>
+          <option value="sawtooth">Saw</option>
+          <option value="triangle">Triangle</option>
+          <option value="fm">FM (Tone)</option>
+          <option value="am">AM (Tone)</option>
+        </select>
+      </div>
+  <!-- Period shift indicator moved to Period group -->
+    </div>
+  </header>
+
+  <div class="wrap">
+    <div class="stages">
+  <div class="stage" id="stage-line-wrap"><canvas id="stage-line"></canvas></div>
+  <div class="stage" id="stage-circle-wrap"><canvas id="stage-circle"></canvas></div>
+  <div class="stage" id="stage-lattice-wrap"><canvas id="stage-lattice"></canvas></div>
+  <div class="stage" id="stage-mos-wrap">
+    <div id="mos-panel" style="padding:0; font-size:0.75rem; display:flex; flex-direction:column; height:100%; min-height:0;">
+      <div id="mos-ui-region" style="flex:0 0 50%; min-height:0; overflow:hidden; padding:8px; box-sizing:border-box; display:flex; flex-direction:column; gap:8px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+          <h2 style="margin:0; font-size:1rem; flex:1 1 auto;">MOS Detector</h2>
+          <label style="display:flex; align-items:center; gap:4px; font-size:0.7rem; flex:0 0 auto;">View
+            <select id="mos-vis-mode" style="background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;padding:0 4px;">
+              <option value="graph" selected>Graph</option>
+              <option value="horogram">Horogram</option>
+              <option value="none">None</option>
+            </select>
+          </label>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; font-size:0.7rem; justify-content:flex-start;">
+          <label style="display:flex; align-items:center; gap:4px;">Gen
+            <select id="mos-gen-select" style="background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:20px;font-size:11px;padding:0 4px;">
+              <option value="g1">g1</option>
+            </select>
+          </label>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <label style="flex:1;">Levels <input id="mos-levels" type="number" value="5" min="1" step="1" style="width:100%;" title="Show first N MOS levels (successive canonical MOS lengths)" /></label>
+          <label style="flex:1;">Tol (c) <input id="mos-tol" type="number" value="0.8" min="0" step="0.1" style="width:100%;" title="Clustering tolerance cents" /></label>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <button id="mos-detect-btn" type="button" style="flex:1;">Detect</button>
+          <button id="mos-build-scale-btn" type="button" style="flex:1;" disabled>Create Scale</button>
+        </div>
+  <div style="overflow:auto; border:1px solid #1c2840; background:#111a2e; flex:1 1 auto; min-height:0;">
+          <table id="mos-results" style="width:100%; border-collapse:collapse;">
+            <thead style="position:sticky; top:0; background:#182236;"><tr style="font-size:0.7rem; text-align:left;">
+              <th style="padding:2px 4px;">Lvl</th>
+              <th style="padding:2px 4px;">Size</th>
+              <th style="padding:2px 4px;">Pattern</th>
+              <th style="padding:2px 4px;">L</th>
+              <th style="padding:2px 4px;">s</th>
+            </tr></thead>
+            <tbody style="font-size:0.65rem;"></tbody>
+          </table>
+        </div>
+      </div>
+  <div id="mos-visual-region" style="flex:0 0 50%; min-height:0; position:relative; padding:8px; box-sizing:border-box; display:flex; flex-direction:column; border-top:1px solid #1c2840;">
+  <div id="mos-horogram" style="flex:1 1 auto; border:1px solid #1c2840; background:var(--bg); position:relative;">
+          <canvas id="mos-horogram-canvas" style="width:100%; height:100%; display:block;"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+    </div>
+    <aside id="pitch-analysis" class="legend">
+      <h2>Pitch Analysis</h2>
+    <div id="pa-selection" class="pa-section" style="min-height:2.2em; display:flex; align-items:center;"></div>
+  <div id="pa-table-wrap" style="margin-top:40px;">
+        <table id="pa-table" style="width:100%; border-collapse:collapse; font-size:0.8rem;">
+          <thead><tr><th>Pos</th><th>Gen</th><th>cents</th><th>Ratio</th><th>Hz</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Optional: Tone.js CDN -->
+  <!-- <script src="https://unpkg.com/tone@latest/build/Tone.js"></script> -->
+  <script type="module" src="/src/index.ts"></script>
+</body>
+</html>
