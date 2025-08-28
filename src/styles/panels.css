@@ -44,22 +44,6 @@
   letter-spacing: 0.5px;
 }
 
-/* Views Box Specific */
-.views-box {
-  background: var(--control-bg);
-  border: 1px solid var(--border-color);
-  border-radius: var(--border-radius);
-  padding: var(--spacing-md);
-}
-
-/* Period Box Specific */
-.period-box {
-  background: var(--control-bg);
-  border: 1px solid var(--border-color);
-  border-radius: var(--border-radius);
-  padding: var(--spacing-md);
-}
-
 /* Settings Panel */
 .settings-panel {
   display: flex;

@@ -11,15 +11,15 @@
     <!-- Main top controls + right side panel -->
     <div class="controls">
       <div class="controls-left">
-        <fieldset class="seg views-box">
-          <legend>Views</legend>
+        <div class="gen-group views-group">
+          <label>Views</label>
           <button type="button" id="view-line" class="view-btn active" data-view="line">Line</button>
           <button type="button" id="view-circle" class="view-btn active" data-view="circle">Circle</button>
           <button type="button" id="view-lattice" class="view-btn active" data-view="lattice">Lattice</button>
           <button type="button" id="view-mos" class="view-btn active" data-view="mos">MOS</button>
-        </fieldset>
-        <fieldset class="seg period-box">
-          <legend>Period</legend>
+        </div>
+        <div class="gen-group period-group">
+          <label>Period</label>
           <input id="periodInput" type="text" value="2/1" title="Enter ratio (e.g. 3/2) or cents (e.g. 1200c)" />
           <div class="collapse-controls period-collapse">
             <label class="collapse-row" title="Collapse near-duplicate tones within tolerance">
@@ -31,7 +31,7 @@
               <input id="collapseTolerance" type="number" value="0.5" min="0" step="0.1" title="Tolerance in cents for collapsing (0 disables)" />
             </div>
           </div>
-        </fieldset>
+        </div>
         <button id="addSecondGenBtn" type="button" title="Add Generator" class="add-gen-btn" style="align-self:flex-start;">Add Generator</button>
       </div>
       <div class="controls-main">
@@ -45,12 +45,8 @@
     </select>
     <input id="equalDivisions" type="number" value="12" min="1" step="1" title="Number of equal divisions" />
     <div class="overlay-row" style="display:flex; gap:10px; align-items:center; margin-top:4px;">
-      <label class="overlay-label" style="display:flex; gap:4px; align-items:center; font-size:11px; color:var(--muted);">
-        <input id="equalPoints" type="checkbox" /> Points
-      </label>
-      <label class="overlay-label" style="display:flex; gap:4px; align-items:center; font-size:11px; color:var(--muted);">
-        <input id="equalLines" type="checkbox" /> Lines
-      </label>
+      <button type="button" id="equalPoints" class="view-btn" data-overlay="points">Points</button>
+      <button type="button" id="equalLines" class="view-btn" data-overlay="lines">Lines</button>
     </div>
         </div>
         <div class="gen-group" id="generator1-wrap">

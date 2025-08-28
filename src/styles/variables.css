@@ -44,6 +44,12 @@
   --btn-danger-bg: linear-gradient(180deg, #7a2d4d, #6b2542);
   --btn-danger-border: #865261;
   
+  /* View Button Specific Colors */
+  --btn-view-inactive-bg: #12202e;
+  --btn-view-inactive-text: #6b7d99;
+  --btn-view-inactive-border: #253347;
+  --btn-view-inactive-hover-bg: #1a2b40;
+  
   /* Table Colors */
   --table-active-bg: #1f2d52;
   --table-active-border: #33518f;

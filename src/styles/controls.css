@@ -207,52 +207,40 @@
   margin-top: 0;
 }
 
-/* Views Box */
-.views-box {
-  flex-direction: column;
+/* Views and Period Groups */
+.views-group,
+.period-group {
   width: 120px;
   min-height: 120px;
-  justify-content: flex-start;
-  align-items: stretch;
-  gap: var(--spacing-xs);
-  padding: var(--spacing-sm) 10px;
 }
 
-.views-box .view-btn {
+.views-group label,
+.period-group label {
+  font-size: var(--font-size-base);
+  color: var(--muted);
+  text-align: center;
+  width: 100%;
+}
+
+.views-group .view-btn {
   width: 100%;
   text-align: center;
   padding: var(--spacing-xs) var(--spacing-sm);
   font-size: var(--font-size-sm);
 }
 
-.views-box legend {
-  font-size: var(--font-size-sm);
-  margin-bottom: var(--spacing-xs);
-  text-align: center;
-}
-
-/* Period Box */
-.period-box {
-  flex-direction: column;
-  width: 140px;
-  min-height: 120px;
-  justify-content: flex-start;
-  align-items: stretch;
-  gap: var(--spacing-md);
-}
-
-.period-box input[type="text"] {
+.period-group input[type="text"] {
   width: 100%;
 }
 
-.period-box .period-collapse {
+.period-group .period-collapse {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-sm);
   align-items: stretch;
 }
 
-.period-box .collapse-row {
+.period-group .collapse-row {
   display: flex;
   gap: var(--spacing-md);
   align-items: center;
@@ -262,17 +250,17 @@
   letter-spacing: 0.5px;
 }
 
-.period-box .collapse-row input[type="checkbox"] {
+.period-group .collapse-row input[type="checkbox"] {
   margin: 0;
 }
 
-.period-box .collapse-tolerance-row {
+.period-group .collapse-tolerance-row {
   display: flex;
   gap: var(--spacing-md);
   align-items: center;
 }
 
-.period-box .collapse-tolerance-row .unit-label {
+.period-group .collapse-tolerance-row .unit-label {
   font-size: var(--font-size-sm);
   color: var(--muted);
   text-transform: uppercase;
@@ -303,6 +291,13 @@
 
 .equal-group input[type="number"] {
   width: var(--gen-width);
+}
+
+/* Equal Division Overlay Buttons */
+.overlay-row .view-btn {
+  padding: var(--spacing-xs) var(--spacing-sm);
+  font-size: var(--font-size-sm);
+  min-width: 50px;
 }
 
 /* Extra Generators */

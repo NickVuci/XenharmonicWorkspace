@@ -34,8 +34,8 @@ const generatorSlider = document.querySelector<HTMLInputElement>("#generatorSlid
 // Equal divisions UI
 const equalTypeSel = document.querySelector<HTMLSelectElement>("#equalType")!;
 const equalDivisionsInput = document.querySelector<HTMLInputElement>("#equalDivisions")!;
-const equalPointsChk = document.querySelector<HTMLInputElement>("#equalPoints")!;
-const equalLinesChk = document.querySelector<HTMLInputElement>("#equalLines")!;
+const equalPointsBtn = document.querySelector<HTMLButtonElement>("#equalPoints")!;
+const equalLinesBtn = document.querySelector<HTMLButtonElement>("#equalLines")!;
 const addSecondGenBtn = document.querySelector<HTMLButtonElement>("#addSecondGenBtn")!; // repurposed: adds new generator each click
 const generator2Wrap = document.querySelector<HTMLDivElement>("#gen2-wrap")!; // legacy second (id kept for backward compatibility)
 const generator2Input = document.querySelector<HTMLInputElement>("#generator2Input")!;
@@ -184,8 +184,15 @@ function updateActiveRowHighlights(_coll: ToneCollection | null){ if(!paTable) r
 // Equal divisions listeners (placeholder: currently just triggers rebuild when changed)
 equalTypeSel.addEventListener('change', ()=>{ /* future: switch to equal division mode */ rebuild(); });
 equalDivisionsInput.addEventListener('input', ()=>{ /* future: update equal division count */ rebuild(); });
-equalPointsChk.addEventListener('change', ()=> rebuild());
-equalLinesChk.addEventListener('change', ()=> { (window as any).__edLines = equalLinesChk.checked; rebuild(); });
+equalPointsBtn.addEventListener('click', ()=> {
+  equalPointsBtn.classList.toggle('active');
+  rebuild();
+});
+equalLinesBtn.addEventListener('click', ()=> { 
+  equalLinesBtn.classList.toggle('active');
+  (window as any).__edLines = equalLinesBtn.classList.contains('active'); 
+  rebuild(); 
+});
 // Activate equal mode when interacting with ED controls
 // (Overlay model) No exclusive equal division mode; controls only configure optional overlay.
 // steps2 (secondary steps) listener only when visible
@@ -240,7 +247,7 @@ function rebuild(){
   // Attach equal division config for potential overlay/lines rendering
   (newColl as any).__edConfig = { kind: P.equalKind, divisions: P.equalDivisions, refHz: P.refHz, periodCents: P.periodCents, periodRatio: P.periodInterval.kind==='ratio'? P.periodInterval.ratio : undefined };
   // Optional ED overlay
-  if(equalPointsChk.checked){
+  if(equalPointsBtn.classList.contains('active')){
     const ed = buildEqualDivisions({ period: P.periodInterval, divisions: P.equalDivisions, kind: P.equalKind, refHz: P.refHz, refNoteCents: 0, idPrefix: 'ed' });
     const existingKeys = new Set(newColl.tones.map(t=> Math.round(t.posCents*1000)));
     for(const t of ed.tones){ if(t.id==='0') continue; const key = Math.round(t.posCents*1000); if(!existingKeys.has(key)){ newColl.tones.push(t); } }
