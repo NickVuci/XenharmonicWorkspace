@@ -182,8 +182,23 @@ function updateActiveRowHighlights(_coll: ToneCollection | null){ if(!paTable) r
 // removed legacy no-op UI update functions
 
 // view checkbox events handled inside createViews
-// Defer rebuild for period/generator until Enter or blur; live for steps/refHz
-[steps, refHz, generatorRoot, generator2Root].forEach(el => el.addEventListener('input', rebuild));
+// Uniform commit behavior: only rebuild on Enter or blur (no per-keystroke rebuild)
+function addDeferredCommit(el: HTMLInputElement, handler: ()=>void){
+  el.addEventListener('keydown', e=>{
+    if(e.key==='Enter'){
+      e.preventDefault(); handler(); (e.target as HTMLElement).blur(); return;
+    }
+    if(e.key==='ArrowUp' || e.key==='ArrowDown'){
+      // Allow native increment/decrement, then commit after value updates
+      setTimeout(()=> handler(), 0);
+    }
+  });
+  el.addEventListener('blur', handler);
+}
+addDeferredCommit(steps, rebuild);
+addDeferredCommit(refHz, rebuild);
+addDeferredCommit(generatorRoot, rebuild);
+addDeferredCommit(generator2Root, rebuild);
 // Equal divisions listeners (placeholder: currently just triggers rebuild when changed)
 equalTypeSel.addEventListener('change', ()=>{ /* future: switch to equal division mode */ rebuild(); });
 equalDivisionsInput.addEventListener('input', ()=>{ /* future: update equal division count */ rebuild(); });
@@ -203,15 +218,15 @@ steps2.addEventListener('input', ()=>{ if(generator2Wrap.style.display !== 'none
 // Dynamic steps listeners
 function attachDynamicListeners(dg: DynamicGen){
   // Steps and root still trigger rebuild; input+slider events handled globally by sliders module
-  dg.steps.addEventListener('input', rebuild);
-  dg.root.addEventListener('input', rebuild); // rotation for this generator
+  addDeferredCommit(dg.steps, rebuild);
+  addDeferredCommit(dg.root, rebuild); // rotation for this generator
 }
 function commitPeriod(){ rebuild(); }
 function commitGenerator(){ rebuild(); }
 function refreshSliderBindings(){
   const bindings = [
   // Enable live (debounced) commits while typing primary generator so lattice labels update in real time
-  { input: generatorInput, slider: generatorSlider, onCommit: ()=> commitGenerator(), commitWhileTyping:true },
+  { input: generatorInput, slider: generatorSlider, onCommit: ()=> commitGenerator(), commitWhileTyping:false },
   ];
   if(generator2Wrap.style.display !== 'none'){
   bindings.push({ input: generator2Input, slider: generator2Slider, onCommit: ()=> rebuild(), commitWhileTyping:false });
