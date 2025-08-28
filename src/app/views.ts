@@ -10,10 +10,10 @@ export interface ViewsController {
 }
 
 interface CreateViewsOpts {
-  chkLine: HTMLInputElement;
-  chkCircle: HTMLInputElement;
-  chkLattice: HTMLInputElement;
-  chkMos: HTMLInputElement;
+  chkLine: HTMLButtonElement;
+  chkCircle: HTMLButtonElement;
+  chkLattice: HTMLButtonElement;
+  chkMos: HTMLButtonElement;
   stageLineWrap: HTMLElement;
   stageCircWrap: HTMLElement;
   stageLatticeWrap: HTMLElement;
@@ -32,9 +32,19 @@ export function createViews(opts: CreateViewsOpts): ViewsController {
   let unmountCircle: (()=>void) | null = null;
   let unmountLattice: (()=>void) | null = null;
 
+  // Helper function to check if a button is active
+  function isActive(btn: HTMLButtonElement): boolean {
+    return btn.classList.contains('active');
+  }
+
+  // Helper function to toggle button state
+  function toggleButton(btn: HTMLButtonElement) {
+    btn.classList.toggle('active');
+  }
+
   function applyVisibility(){
     // Line
-    if(chkLine.checked){
+    if(isActive(chkLine)){
       stageLineWrap.style.display = UI_DISPLAY.DEFAULT;
       if(!unmountLine) unmountLine = mountLine(canvasLine);
     } else {
@@ -42,7 +52,7 @@ export function createViews(opts: CreateViewsOpts): ViewsController {
       if(unmountLine){ unmountLine(); unmountLine = null; }
     }
     // Circle
-    if(chkCircle.checked){
+    if(isActive(chkCircle)){
       stageCircWrap.style.display = UI_DISPLAY.DEFAULT;
       if(!unmountCircle) unmountCircle = mountCircle(canvasCirc);
     } else {
@@ -50,7 +60,7 @@ export function createViews(opts: CreateViewsOpts): ViewsController {
       if(unmountCircle){ unmountCircle(); unmountCircle = null; }
     }
     // Lattice
-    if(chkLattice.checked){
+    if(isActive(chkLattice)){
       stageLatticeWrap.style.display = UI_DISPLAY.DEFAULT;
       if(!unmountLattice) unmountLattice = mountLattice(canvasLattice);
     } else {
@@ -58,19 +68,39 @@ export function createViews(opts: CreateViewsOpts): ViewsController {
       if(unmountLattice){ unmountLattice(); unmountLattice = null; }
     }
   // MOS stage visibility
-  stageMosWrap.style.display = chkMos.checked ? UI_DISPLAY.DEFAULT : UI_DISPLAY.NONE;
+  stageMosWrap.style.display = isActive(chkMos) ? UI_DISPLAY.DEFAULT : UI_DISPLAY.NONE;
     const coll = getCurrentScale();
     if(coll){
     emit(EVENT_TYPES.SCALE_UPDATE, { coll, params: getCurrentParams() });
     }
   }
 
-  [chkLine, chkCircle, chkLattice, chkMos].forEach(el => el.addEventListener(DOM_EVENTS.CHANGE, applyVisibility));
+  // Add click handlers to toggle buttons and apply visibility
+  function handleButtonClick(btn: HTMLButtonElement) {
+    return () => {
+      toggleButton(btn);
+      applyVisibility();
+    };
+  }
+
+  // Store handlers for cleanup
+  const lineHandler = handleButtonClick(chkLine);
+  const circleHandler = handleButtonClick(chkCircle);
+  const latticeHandler = handleButtonClick(chkLattice);
+  const mosHandler = handleButtonClick(chkMos);
+
+  chkLine.addEventListener(DOM_EVENTS.CLICK, lineHandler);
+  chkCircle.addEventListener(DOM_EVENTS.CLICK, circleHandler);
+  chkLattice.addEventListener(DOM_EVENTS.CLICK, latticeHandler);
+  chkMos.addEventListener(DOM_EVENTS.CLICK, mosHandler);
 
   return {
     applyVisibility,
     destroy(){
-  [chkLine, chkCircle, chkLattice, chkMos].forEach(el => el.removeEventListener(DOM_EVENTS.CHANGE, applyVisibility));
+      chkLine.removeEventListener(DOM_EVENTS.CLICK, lineHandler);
+      chkCircle.removeEventListener(DOM_EVENTS.CLICK, circleHandler);
+      chkLattice.removeEventListener(DOM_EVENTS.CLICK, latticeHandler);
+      chkMos.removeEventListener(DOM_EVENTS.CLICK, mosHandler);
       if(unmountLine) { unmountLine(); unmountLine = null; }
       if(unmountCircle) { unmountCircle(); unmountCircle = null; }
   if(unmountLattice) { unmountLattice(); unmountLattice = null; }

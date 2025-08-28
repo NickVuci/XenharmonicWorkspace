@@ -136,3 +136,32 @@ button.danger {
   min-width: 84px;
   text-align: center;
 }
+
+/* View Toggle Buttons */
+.view-btn {
+  background: var(--btn-secondary-bg);
+  color: var(--btn-secondary-text);
+  border: 1px solid var(--btn-secondary-border);
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border-radius: var(--border-radius-sm);
+  cursor: pointer;
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  transition: all var(--transition-fast);
+  min-width: 60px;
+  text-align: center;
+}
+
+.view-btn:hover {
+  background: var(--btn-secondary-hover-bg);
+}
+
+.view-btn.active {
+  background: var(--btn-primary-bg);
+  color: white;
+  border-color: var(--btn-primary-border);
+}
+
+.view-btn.active:hover {
+  background: var(--btn-primary-hover-bg);
+}

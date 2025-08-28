@@ -68,36 +68,36 @@ export function createLatticeUI(parent: HTMLElement, snapshot: LatticeUIStateSna
   function ensurePanel(prefixes: string[], snap: LatticeUIStateSnapshot){
     if(!panel){
       panel = document.createElement('div');
-      panel.style.cssText = 'position:absolute; left:6px; top:6px; display:flex; flex-direction:column; gap:6px; background:#101a2a; padding:8px 10px; border:1px solid #2a3b52; border-radius:6px; z-index:11; font:11px sans-serif; color:#c9d8ed; min-width:180px;';
+      panel.style.cssText = 'position:absolute; left:6px; top:6px; display:flex; flex-direction:column; gap:4px; background:#101a2a; padding:6px 8px; border:1px solid #2a3b52; border-radius:6px; z-index:11; font:11px sans-serif; color:#c9d8ed; min-width:140px; max-width:160px; justify-self:start;';
       panel.innerHTML = `
-        <label style="display:flex;align-items:center;gap:4px;">Mode
-          <select data-act="in-mode" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;">
+        <label style="display:flex;align-items:center;gap:4px;margin-bottom:2px;">Mode
+          <select data-act="in-mode" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:20px;font-size:11px;padding:0 2px;min-width:80px;">
             <option value="generator">Generator</option>
             <option value="equal-division">Equal</option>
           </select>
         </label>
-        <div data-slot="axes" style="display:flex;flex-direction:column;gap:4px;">
-          <label style="display:flex;align-items:center;gap:4px;">X
-            <select data-act="axis-x" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;"></select>
+        <div data-slot="axes" style="display:flex;flex-direction:column;gap:3px;">
+          <label style="display:flex;align-items:center;gap:4px;margin-bottom:2px;">X
+            <select data-act="axis-x" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:20px;font-size:11px;padding:0 2px;min-width:80px;"></select>
           </label>
-          <label style="display:flex;align-items:center;gap:4px;">Y
-            <select data-act="axis-y" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;"></select>
+          <label style="display:flex;align-items:center;gap:4px;margin-bottom:2px;">Y
+            <select data-act="axis-y" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:20px;font-size:11px;padding:0 2px;min-width:80px;"></select>
           </label>
           <div data-slot="yoff-val" style="display:none;">
-            <label style="display:flex;align-items:center;gap:4px;">Offset
-              <input data-act="yoff-val" type="number" min="-128" max="128" value="0" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;padding:0 4px;" />
+            <label style="display:flex;align-items:center;gap:4px;margin-bottom:2px;">Offset
+              <input data-act="yoff-val" type="number" min="-128" max="128" value="0" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:20px;font-size:11px;padding:0 4px;text-align:center;" />
             </label>
           </div>
         </div>
-        <div data-slot="equal" style="display:none;flex-direction:column;gap:4px;">
-          <label style="display:flex;align-items:center;gap:4px;">Div
-            <input data-act="in-ed-div" type="number" min="2" max="720" value="${snap.inputEdDivisions}" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;padding:0 4px;" />
+        <div data-slot="equal" style="display:none;flex-direction:column;gap:3px;">
+          <label style="display:flex;align-items:center;gap:4px;margin-bottom:2px;">Div
+            <input data-act="in-ed-div" type="number" min="2" max="720" value="${snap.inputEdDivisions}" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:20px;font-size:11px;padding:0 4px;text-align:center;" />
           </label>
-          <label style="display:flex;align-items:center;gap:4px;">X
-            <input data-act="in-ed-hstep" type="number" min="1" max="719" value="${snap.inputEdXStep}" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;padding:0 4px;" />
+          <label style="display:flex;align-items:center;gap:4px;margin-bottom:2px;">X
+            <input data-act="in-ed-hstep" type="number" min="1" max="719" value="${snap.inputEdXStep}" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:20px;font-size:11px;padding:0 4px;text-align:center;" />
           </label>
-          <label style="display:flex;align-items:center;gap:4px;">Y
-            <input data-act="in-ed-ystep" type="number" min="1" max="719" value="${snap.inputEdYStep}" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:22px;font-size:11px;padding:0 4px;" />
+          <label style="display:flex;align-items:center;gap:4px;margin-bottom:2px;">Y
+            <input data-act="in-ed-ystep" type="number" min="1" max="719" value="${snap.inputEdYStep}" style="flex:1;background:#0f1829;color:#d6ecff;border:1px solid #33485f;border-radius:4px;height:20px;font-size:11px;padding:0 4px;text-align:center;" />
           </label>
         </div>`;
       parent.appendChild(panel);

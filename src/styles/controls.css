@@ -211,25 +211,24 @@
 .views-box {
   flex-direction: column;
   width: 120px;
-  height: 120px;
+  min-height: 120px;
   justify-content: flex-start;
-  align-items: flex-start;
+  align-items: stretch;
   gap: var(--spacing-xs);
-  padding: var(--spacing-xs) 10px;
+  padding: var(--spacing-sm) 10px;
 }
 
-.views-box label {
-  display: flex;
-  gap: var(--spacing-sm);
-  align-items: center;
-  font-size: var(--font-size-base);
-  line-height: var(--line-height-tight);
-  gap: var(--spacing-xs);
+.views-box .view-btn {
+  width: 100%;
+  text-align: center;
+  padding: var(--spacing-xs) var(--spacing-sm);
+  font-size: var(--font-size-sm);
 }
 
 .views-box legend {
   font-size: var(--font-size-sm);
-  margin-bottom: 2px;
+  margin-bottom: var(--spacing-xs);
+  text-align: center;
 }
 
 /* Period Box */

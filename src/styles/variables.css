@@ -34,6 +34,11 @@
   /* Button Colors */
   --btn-primary-bg: linear-gradient(180deg, #314da1, #2d3d91);
   --btn-primary-border: #4057b2;
+  --btn-primary-hover-bg: linear-gradient(180deg, #3a5bb2, #334aa2);
+  --btn-secondary-bg: #1a2b47;
+  --btn-secondary-text: #c9d8ed;
+  --btn-secondary-border: #33485f;
+  --btn-secondary-hover-bg: #233552;
   --btn-success-bg: linear-gradient(180deg, #2d7a4e, #256b45);
   --btn-success-border: #2f8657;
   --btn-danger-bg: linear-gradient(180deg, #7a2d4d, #6b2542);

@@ -16,10 +16,10 @@ import './domain/mos';
 import { initMosPanel } from './app/mosPanel';
 
 // ---- DOM refs ----
-const chkLine   = document.querySelector<HTMLInputElement>('#view-line')!;
-const chkCircle = document.querySelector<HTMLInputElement>('#view-circle')!;
-const chkLattice = document.querySelector<HTMLInputElement>('#view-lattice')!;
-const chkMos = document.querySelector<HTMLInputElement>('#view-mos')!;
+const chkLine   = document.querySelector<HTMLButtonElement>('#view-line')!;
+const chkCircle = document.querySelector<HTMLButtonElement>('#view-circle')!;
+const chkLattice = document.querySelector<HTMLButtonElement>('#view-lattice')!;
+const chkMos = document.querySelector<HTMLButtonElement>('#view-mos')!;
 const stageLineWrap = document.querySelector<HTMLDivElement>('#stage-line-wrap')!;
 const stageCircWrap = document.querySelector<HTMLDivElement>('#stage-circle-wrap')!;
 const stageLatticeWrap = document.querySelector<HTMLDivElement>('#stage-lattice-wrap')!;
