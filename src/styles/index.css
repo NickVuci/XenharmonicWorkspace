@@ -269,6 +269,19 @@ canvas {
   text-align: center;
 }
 
+/* Compact RefHz + Synth row under volume slider */
+.side-panel .refhz-synth-row {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  align-items: start;
+  gap: 8px;
+  margin-top: 8px;
+}
+.side-panel .refhz-synth-row .mini-field { display:flex; flex-direction:column; align-items:center; gap:4px; }
+.side-panel .refhz-synth-row .mini-field label { font-size: var(--font-size-xs); letter-spacing:0.5px; text-align:center; }
+.side-panel .refhz-synth-row .mini-field input,
+.side-panel .refhz-synth-row .mini-field select { width:72px; padding:2px 4px; font-size: var(--font-size-sm); background: var(--input-bg); border:1px solid var(--border-color); color: var(--ink); border-radius: var(--border-radius); text-align:center; box-sizing:border-box; height:24px; }
+
 .side-panel .panel-shift {
   margin-top: auto;
 }
