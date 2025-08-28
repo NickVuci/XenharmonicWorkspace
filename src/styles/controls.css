@@ -267,22 +267,12 @@
   letter-spacing: 0.5px;
 }
 
-/* Collapse Controls */
-.collapse-controls input[type="number"] {
-  width: 60px;
-}
-
-.collapse-controls label {
-  font-size: var(--font-size-sm);
-  color: var(--muted);
-}
-
-.collapse-controls .unit-label {
-  font-size: var(--font-size-sm);
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
+/* Collapse Controls (deprecated) */
+/*
+.collapse-controls input[type="number"] { width: 60px; }
+.collapse-controls label { font-size: var(--font-size-sm); color: var(--muted); }
+.collapse-controls .unit-label { font-size: var(--font-size-sm); color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+*/
 
 /* Equal Division Group */
 .equal-group {

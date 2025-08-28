@@ -6,11 +6,11 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     rollupOptions: {
-      input: 'public/index.html'
+      input: '/index.html'
     }
   },
   server: {
-    open: '/public/index.html',
+    open: '/index.html',
     port: 5173
   }
 })

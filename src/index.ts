@@ -47,8 +47,9 @@ const steps = document.querySelector<HTMLInputElement>("#steps")!;
 const generatorRoot = document.querySelector<HTMLInputElement>("#generatorRoot")!;
 const refHz = document.querySelector<HTMLInputElement>("#refHz")!;
 const volumeSlider = document.querySelector<HTMLInputElement>("#volume")!;
-const collapseToggle = document.querySelector<HTMLInputElement>("#collapseToggle")!;
-const collapseTolerance = document.querySelector<HTMLInputElement>("#collapseTolerance")!;
+// Deprecated collapse controls (fully disabled)
+// const collapseToggle = document.querySelector<HTMLInputElement>("#collapseToggle");
+// const collapseTolerance = document.querySelector<HTMLInputElement>("#collapseTolerance");
 
 // Pitch Analysis panel elements
 const paSel = document.querySelector<HTMLElement>('#pa-selection');
@@ -105,8 +106,10 @@ function getParams(){
     dynamicSteps: dynamicGenerators.map(dg=> Math.max(0, Number(dg.steps.value)||0)),
   includeUnison: true,
     refHz: Number(refHz.value||392),
-    collapse: collapseToggle.checked,
-  collapseTolerance: Math.max(0, Number(collapseTolerance.value)||0),
+    // collapse feature deprecated -> always false
+    collapse: false,
+  // collapseTolerance removed
+  collapseTolerance: 0,
   equalDivisions: Math.max(1, Number(equalDivisionsInput.value)||1),
   equalKind: equalTypeSel.value as EqualDivisionKind,
   };
@@ -227,8 +230,9 @@ periodInput.addEventListener('blur', ()=> commitPeriod());
 volumeSlider.addEventListener('input', async ()=>{ try { const v = Number(volumeSlider.value)||0; (window as any).__setMasterVolume?.(v); } catch{} });
 volumeSlider.addEventListener('change', async ()=>{ /* ensure ctx resumed after explicit user action */ try { const ctx = (window as any).AudioContextInstance; } catch{} });
 // Collapse controls: live rebuild on toggle or tolerance tweak
-collapseToggle.addEventListener('change', rebuild);
-collapseTolerance.addEventListener('input', rebuild);
+// Collapse listeners removed (feature deprecated)
+// if(collapseToggle) collapseToggle.addEventListener('change', rebuild);
+// if(collapseTolerance) collapseTolerance.addEventListener('input', rebuild);
 
 function rebuild(){
   const P = getParams();
@@ -241,7 +245,8 @@ function rebuild(){
   const gens = [ { interval: P.generatorInterval, steps: P.steps, rootIndex: Number(generatorRoot.value)||0, includeUnison: true, idPrefix:'g1' } ];
   if(P.generator2Interval){ gens.push({ interval: P.generator2Interval, steps: P.steps2 ?? P.steps, rootIndex: Number(generator2Root.value)||0, includeUnison: true, idPrefix:'g2' }); }
   P.dynamicIntervals.forEach((iv: Interval, i: number)=>{ const dg = dynamicGenerators[i]; const rootIdx = dg ? (Number(dg.root.value)||0) : 0; gens.push({ interval: iv, steps: P.dynamicSteps[i] ?? P.steps, rootIndex: rootIdx, includeUnison: true, idPrefix: 'g'+(i+3) }); });
-  const mergeTol = P.collapse ? P.collapseTolerance : 0.0000001;
+  // Collapse disabled: use effectively zero merge tolerance to preserve duplicates
+  const mergeTol = 0.0000001;
   const r = buildMultiScale({ periodInterval: P.periodInterval, generators: gens, refHz: P.refHz, mergeToleranceCents: mergeTol, preserveCrossPrefixDuplicates: !P.collapse });
   newColl = r.coll; lp = r.lastParams;
   // Attach equal division config for potential overlay/lines rendering
