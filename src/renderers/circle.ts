@@ -139,19 +139,19 @@ export function mountCircle(canvas: HTMLCanvasElement){
   const pick = (clientX:number, clientY:number)=>{ const rect=canvas.getBoundingClientRect(); const dpr=Math.max(1,window.devicePixelRatio||1); const x=(clientX-rect.left)*dpr; const y=(clientY-rect.top)*dpr; let best: Tone|null=null, bestD=Infinity; for (const g of dotGeom){ const dx=x-g.x, dy=y-g.y; const d2=dx*dx+dy*dy; const r2=(g.r*Math.max(1,dpr))**2; if(d2<=r2 && d2<bestD){ best=g.tone; bestD=d2; } } return best; };
 
   const offScale = on('scale/update', ({ coll: c })=>{ coll=c; active.clear(); resize(); });
-  // Mirror lattice behavior: ensure unison '0' is highlighted when period plays.
-  let unisonPlayCount = 0; let periodUnisonLinkCount = 0;
+  // Keep unison highlighted only when directly activated (not via period)
+  let unisonPlayCount = 0;
   function ensureUnison(){ active.add('0'); }
-  function maybeRemoveUnison(){ if(unisonPlayCount===0 && periodUnisonLinkCount===0) active.delete('0'); }
+  function maybeRemoveUnison(){ if(unisonPlayCount===0) active.delete('0'); }
   const offSel   = on('tone/select', ({ id })=>{ active.add(id); draw(); });
   const offOn    = on('tone/noteOn', ({ id })=>{
     if(id==='0'){ unisonPlayCount++; ensureUnison(); }
-    else if(id==='period'){ periodUnisonLinkCount++; ensureUnison(); }
+    // Note: Period no longer auto-activates unison in circle view
     active.add(id); draw();
   });
   const offOff   = on('tone/noteOff', ({ id })=>{
     if(id==='0'){ unisonPlayCount=Math.max(0,unisonPlayCount-1); maybeRemoveUnison(); }
-    else if(id==='period'){ periodUnisonLinkCount=Math.max(0,periodUnisonLinkCount-1); maybeRemoveUnison(); }
+    // Note: Period no longer auto-deactivates unison in circle view
     active.delete(id); draw();
   });
 
