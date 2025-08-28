@@ -221,7 +221,7 @@
 }
 
 .views-group .view-btn {
-  width: 100%;
+  width: max-content;
   text-align: center;
   padding: var(--spacing-xs) var(--spacing-sm);
   font-size: var(--font-size-sm);
