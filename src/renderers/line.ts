@@ -3,6 +3,7 @@ import { on, emit } from '../bus';
 import { GEN_COLORS, isMultiGen, getRootsMeta, buildGroups, computeLabel } from './shared';
 import { attachPointerController } from './interact';
 import { DOT_BASE_R, drawToneDot, drawUnisonDot, drawPeriodDot, drawHighlight, drawLabel, LABEL_STACK_SPACING } from './drawUtil';
+import { setupHighDPICanvas, clientToCanvasCoords, addWindowEventListener } from '../utils';
 
 export function mountLine(canvas: HTMLCanvasElement){
   let coll: ToneCollection | null = null;
@@ -12,7 +13,11 @@ export function mountLine(canvas: HTMLCanvasElement){
   const paddingX = 24;
   const FIXED_HEIGHT_PX = 500;
 
-  const resize = ()=>{ const dpr = Math.max(1, window.devicePixelRatio || 1); canvas.style.height = FIXED_HEIGHT_PX + 'px'; const rect = canvas.getBoundingClientRect(); canvas.width = Math.floor(rect.width * dpr); canvas.height = Math.floor(FIXED_HEIGHT_PX * dpr); draw(); };
+  const resize = ()=>{ 
+    canvas.style.height = FIXED_HEIGHT_PX + 'px'; 
+    setupHighDPICanvas(canvas); 
+    draw(); 
+  };
 
   const draw = ()=>{
     const ctx = canvas.getContext('2d')!;
@@ -145,7 +150,20 @@ export function mountLine(canvas: HTMLCanvasElement){
     }
   };
 
-  const pick = (clientX:number, clientY:number)=>{ const rect=canvas.getBoundingClientRect(); const dpr=Math.max(1,window.devicePixelRatio||1); const x=(clientX-rect.left)*dpr; const y=(clientY-rect.top)*dpr; let best: Tone|null=null, bestD=Infinity; for (const g of dotGeom){ const dx=x-g.x, dy=y-g.y; const d2=dx*dx+dy*dy; const r2=(g.r*Math.max(1,dpr))**2; if(d2<=r2 && d2<bestD){ best=g.tone; bestD=d2; } } return best; };
+  const pick = (clientX:number, clientY:number)=>{ 
+    const coords = clientToCanvasCoords(clientX, clientY, canvas);
+    let best: Tone|null=null, bestD=Infinity; 
+    for (const g of dotGeom){ 
+      const dx=coords.x-g.x, dy=coords.y-g.y; 
+      const d2=dx*dx+dy*dy; 
+      const r2=g.r**2; 
+      if(d2<=r2 && d2<bestD){ 
+        best=g.tone; 
+        bestD=d2; 
+      } 
+    } 
+    return best; 
+  };
 
   const offScale = on('scale/update', ({ coll: c })=>{ coll=c; active.clear(); resize(); });
   // Keep unison highlighted only when directly activated (not via period)
@@ -166,7 +184,7 @@ export function mountLine(canvas: HTMLCanvasElement){
 
   const detachPointer = attachPointerController({ canvas, getColl: ()=> coll, pick: (x,y)=> pick(x,y), onNoteOn: (id, freqHz)=>{ emit('tone/select', { id }); emit('tone/noteOn', { id, freqHz }); active.add(id); draw(); }, onNoteOff: (id)=>{ emit('tone/noteOff', { id }); active.delete(id); draw(); } });
 
-  window.addEventListener('resize', resize, { passive:true });
+  const removeWindowResize = addWindowEventListener('resize', resize, { passive: true });
   resize();
-  return ()=>{ offScale(); offSel(); offOn(); offOff(); detachPointer(); window.removeEventListener('resize', resize); };
+  return ()=>{ offScale(); offSel(); offOn(); offOff(); detachPointer(); removeWindowResize(); };
 }

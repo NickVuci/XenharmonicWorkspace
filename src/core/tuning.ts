@@ -2,6 +2,7 @@
 // Generator/Period-driven tone collections (exact ratios when possible)
 
 import { AUDIO_CONSTANTS, TUNING_CONSTANTS, TUNING_DEFAULTS, TUNING_MATH } from '../config';
+import { wrap, isPrime, smallestPrimeFactor } from '../utils';
 
 export type BigNum = number | bigint;
 
@@ -179,22 +180,7 @@ export function centsToHz(deltaCentsFromRef: number, refHz: number): number {
 }
 
 // ---------- Utilities ----------
-export function wrap(x: number, m: number): number {
-  return ((x % m) + m) % m; // [0, m)
-}
 export function modPositive(x: number, m: number): number { return wrap(x, m); }
 
-// Optional small-prime helpers (kept for future prime-coloring, etc.)
-export function isPrime(n: number): boolean {
-  if (n < TUNING_CONSTANTS.PRIME_MIN_CANDIDATE) return false;
-  if (n % TUNING_CONSTANTS.LOG_BASE_2 === 0) return n === TUNING_CONSTANTS.LOG_BASE_2;
-  const r = Math.floor(Math.sqrt(n));
-  for (let k = TUNING_CONSTANTS.PRIME_CHECK_START; k <= r; k += TUNING_CONSTANTS.PRIME_CHECK_STEP) if (n % k === 0) return false;
-  return true;
-}
-export function spf(n: number): number {
-  if (n % TUNING_CONSTANTS.LOG_BASE_2 === 0) return TUNING_CONSTANTS.LOG_BASE_2;
-  const r = Math.floor(Math.sqrt(n));
-  for (let k = TUNING_CONSTANTS.PRIME_CHECK_START; k <= r; k += TUNING_CONSTANTS.PRIME_CHECK_STEP) if (n % k === 0) return k;
-  return n;
-}
+// Re-export utility functions for convenience
+export { wrap, isPrime, smallestPrimeFactor as spf } from '../utils';

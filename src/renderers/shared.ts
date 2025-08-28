@@ -1,4 +1,5 @@
 import type { ToneCollection, Tone } from '../core/tuning';
+import { formatRatio, formatSmartDecimal, isApproximatelyEqual } from '../utils';
 
 // Shared color palette reused by renderers (Phase 1 extraction)
 export const GEN_COLORS = [
@@ -38,10 +39,12 @@ export function computeLabel(tone: Tone, roots: Record<string, number>, multiGen
     let pStr: string;
     if(edInfo.periodRatio){
       const r = edInfo.periodRatio;
-      pStr = (r.d === 1n) ? `${r.n}` : `${r.n}/${r.d}`;
+      pStr = (r.d === 1n) ? `${r.n}` : formatRatio(r.n, r.d);
     } else if(typeof edInfo.periodCents === 'number'){
-      const pc = edInfo.periodCents; const rounded = Math.round(pc*10)/10; const asInt = Math.round(rounded);
-      pStr = Math.abs(rounded - asInt) < 1e-6 ? `${asInt}c` : `${rounded}c`;
+      const pc = edInfo.periodCents; 
+      const rounded = Math.round(pc*10)/10; 
+      const asInt = Math.round(rounded);
+      pStr = isApproximatelyEqual(rounded, asInt, 1e-6) ? `${asInt}c` : `${formatSmartDecimal(rounded, 1)}c`;
     } else {
       pStr = 'p';
     }

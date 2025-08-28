@@ -1,5 +1,6 @@
 import type { ToneCollection, Ratio } from '../core/tuning';
 import { ratioDiv, ratioMul, ratioPow, toRatio, ratioCompare } from '../core/tuning';
+import { wrap } from '../utils';
 
 /** Mapping describing one generator's per-step interval in cents (and ratio when exact). */
 export interface GeneratorIntervalInfo { cents: number; ratio?: Ratio; }
@@ -46,8 +47,6 @@ export function getGeneratorIntervals(coll: ToneCollection): Record<string, Gene
   }
   return map;
 }
-
-function wrap(c: number, period: number){ return ((c % period) + period) % period; }
 
 function ratioPowSigned(r: Ratio, k: number): Ratio {
   if(k === 0) return toRatio(1n,1n);
