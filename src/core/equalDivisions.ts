@@ -9,8 +9,17 @@
 // excluding the duplicated period end-point (like standard ED scales).
 
 import { Interval, ToneCollection, Tone, intervalToCents, centsToHz, toRatio, ratioCentsCached } from './tuning';
+import { 
+  EQUAL_DIVISION_KINDS,
+  EQUAL_DIVISION_DEFAULTS,
+  EQUAL_DIVISION_PREFIXES,
+  EQUAL_DIVISION_LABELS,
+  EQUAL_DIVISION_METADATA,
+  AUDIO_CONSTANTS,
+  TONE_IDS,
+} from '../config';
 
-export type EqualDivisionKind = 'log' | 'otonal' | 'utonal';
+export type EqualDivisionKind = typeof EQUAL_DIVISION_KINDS[keyof typeof EQUAL_DIVISION_KINDS];
 
 export interface EqualDivisionOptions {
   period: Interval;          // Period interval (e.g. 2/1 or 1200c)
@@ -18,19 +27,19 @@ export interface EqualDivisionOptions {
   kind: EqualDivisionKind;   // interpolation type
   refHz: number;             // reference frequency for 1/1 (root)
   refNoteCents?: number;     // cents offset of ref note within system (default 0)
-  idPrefix?: string;         // optional id prefix (default 'ed')
+  idPrefix?: string;         // optional id prefix (default from EQUAL_DIVISION_DEFAULTS.ID_PREFIX)
   labelGenerator?: (k: number, N: number) => string | undefined; // optional label fn
 }
 
 export function buildEqualDivisions(opts: EqualDivisionOptions): ToneCollection {
-  const { period, divisions, kind, refHz, refNoteCents = 0, idPrefix = 'ed', labelGenerator } = opts;
-  const N = Math.max(1, Math.floor(divisions));
+  const { period, divisions, kind, refHz, refNoteCents = EQUAL_DIVISION_DEFAULTS.REF_NOTE_CENTS, idPrefix = EQUAL_DIVISION_DEFAULTS.ID_PREFIX, labelGenerator } = opts;
+  const N = Math.max(EQUAL_DIVISION_DEFAULTS.MIN_DIVISIONS, Math.floor(divisions));
   const periodCents = intervalToCents(period);
 
   // Root (unison) frequency; if refNoteCents != 0, adjust so that tone at 0 cents
   // maps to freqRoot and refHz corresponds to refNoteCents inside system.
   const freqRoot = centsToHz(-refNoteCents, refHz);
-  const periodFreq = freqRoot * Math.pow(2, periodCents / 1200);
+  const periodFreq = freqRoot * Math.pow(2, periodCents / AUDIO_CONSTANTS.CENTS_PER_OCTAVE);
 
   const tones: Tone[] = [];
 
@@ -40,13 +49,13 @@ export function buildEqualDivisions(opts: EqualDivisionOptions): ToneCollection 
       if(r.d === 1n) return `${r.n}`; // n/1 -> show n only
       return `${r.n}/${r.d}`;
     }
-    const rounded = Math.round(periodCents * 10)/10;
+    const rounded = Math.round(periodCents * EQUAL_DIVISION_DEFAULTS.LABEL_PRECISION)/EQUAL_DIVISION_DEFAULTS.LABEL_PRECISION;
     const asInt = Math.round(rounded);
-    return Math.abs(rounded - asInt) < 1e-6 ? `${asInt}c` : `${rounded}c`;
+    return Math.abs(rounded - asInt) < AUDIO_CONSTANTS.CENT_TOLERANCE ? `${asInt}${EQUAL_DIVISION_LABELS.CENTS_SUFFIX}` : `${rounded}${EQUAL_DIVISION_LABELS.CENTS_SUFFIX}`;
   }
   const pStr = periodLabel();
 
-  if (kind === 'log') {
+  if (kind === EQUAL_DIVISION_KINDS.LOG) {
     // Classic equal temperament: constant cents step
     const step = periodCents / N;
     for (let k = 0; k < N; k++) {
@@ -54,10 +63,10 @@ export function buildEqualDivisions(opts: EqualDivisionOptions): ToneCollection 
       const posCents = k * step; // < periodCents
       const centsAbs = posCents; // relative to root
       const freqHz = centsToHz(posCents - refNoteCents, refHz);
-  const label = `${k}\\${N}ed${pStr}`;
-  tones.push({ id: `${idPrefix}-${k}`, index: k, posCents, cents: centsAbs, freqHz, label, ...( { __edInfo: { kind: 'log', divisions: N, periodCents, periodRatio: period.kind==='ratio'? period.ratio: undefined } } as any) });
+  const label = `${k}${EQUAL_DIVISION_LABELS.STEP_SEPARATOR}${N}${EQUAL_DIVISION_LABELS.ED_SUFFIX}${pStr}`;
+  tones.push({ id: `${idPrefix}-${k}`, index: k, posCents, cents: centsAbs, freqHz, label, ...( { [EQUAL_DIVISION_METADATA.ED_INFO_PROP]: { kind: EQUAL_DIVISION_KINDS.LOG, divisions: N, periodCents, periodRatio: period.kind==='ratio'? period.ratio: undefined } } as any) });
     }
-  } else if (kind === 'otonal') {
+  } else if (kind === EQUAL_DIVISION_KINDS.OTONAL) {
       // Arithmetic in frequency: f_k = f0 + (fP - f0) * k / N
       const delta = (periodFreq - freqRoot) / N;
       const periodIsRatio = period.kind === 'ratio';
@@ -77,17 +86,17 @@ export function buildEqualDivisions(opts: EqualDivisionOptions): ToneCollection 
           centsAbs = posCents;
           rRatio = rr;
           // derive f from root * ratio (ensure numerical consistency)
-          f = freqRoot * Math.pow(2, posCents/1200);
+          f = freqRoot * Math.pow(2, posCents/AUDIO_CONSTANTS.CENTS_PER_OCTAVE);
         } else {
           const ratio = f / freqRoot;
-          posCents = 1200 * Math.log2(ratio);
+          posCents = AUDIO_CONSTANTS.CENTS_PER_OCTAVE * Math.log2(ratio);
           if(posCents >= periodCents) posCents -= periodCents;
           centsAbs = posCents;
         }
-  const label = `${k}\\${N}od${pStr}`;
-  tones.push({ id: `${idPrefix}-otonal-${k}`, index: k, posCents, cents: centsAbs, freqHz: f, ...(rRatio? { ratio: rRatio }: {}), label, ...( { __edInfo: { kind: 'otonal', divisions: N, periodCents, periodRatio: period.kind==='ratio'? period.ratio: undefined } } as any) });
+  const label = `${k}${EQUAL_DIVISION_LABELS.STEP_SEPARATOR}${N}${EQUAL_DIVISION_LABELS.OTONAL_SUFFIX}${pStr}`;
+  tones.push({ id: `${idPrefix}-otonal-${k}`, index: k, posCents, cents: centsAbs, freqHz: f, ...(rRatio? { ratio: rRatio }: {}), label, ...( { [EQUAL_DIVISION_METADATA.ED_INFO_PROP]: { kind: EQUAL_DIVISION_KINDS.OTONAL, divisions: N, periodCents, periodRatio: period.kind==='ratio'? period.ratio: undefined } } as any) });
       }
-  } else { // 'utonal'
+  } else { // UTONAL
     // Arithmetic in reciprocal frequency: 1/f_k = 1/f0 + (1/fP - 1/f0) * k / N
     const invRoot = 1 / freqRoot;
     const invPeriod = 1 / periodFreq; // smaller than invRoot (since fP > f0)
@@ -109,15 +118,15 @@ export function buildEqualDivisions(opts: EqualDivisionOptions): ToneCollection 
         posCents = ratioCentsCached(rr);
         centsAbs = posCents;
         rRatio = rr;
-        f = freqRoot * Math.pow(2, posCents/1200);
+        f = freqRoot * Math.pow(2, posCents/AUDIO_CONSTANTS.CENTS_PER_OCTAVE);
       } else {
         const ratio = f / freqRoot;
-        posCents = 1200 * Math.log2(ratio);
+        posCents = AUDIO_CONSTANTS.CENTS_PER_OCTAVE * Math.log2(ratio);
         if (posCents >= periodCents) posCents -= periodCents;
         centsAbs = posCents;
       }
-  const label = `${k}\\${N}ud${pStr}`;
-  tones.push({ id: `${idPrefix}-utonal-${k}`, index: k, posCents, cents: centsAbs, freqHz: f, ...(rRatio? { ratio: rRatio }: {}), label, ...( { __edInfo: { kind: 'utonal', divisions: N, periodCents, periodRatio: period.kind==='ratio'? period.ratio: undefined } } as any) });
+  const label = `${k}${EQUAL_DIVISION_LABELS.STEP_SEPARATOR}${N}${EQUAL_DIVISION_LABELS.UTONAL_SUFFIX}${pStr}`;
+  tones.push({ id: `${idPrefix}-utonal-${k}`, index: k, posCents, cents: centsAbs, freqHz: f, ...(rRatio? { ratio: rRatio }: {}), label, ...( { [EQUAL_DIVISION_METADATA.ED_INFO_PROP]: { kind: EQUAL_DIVISION_KINDS.UTONAL, divisions: N, periodCents, periodRatio: period.kind==='ratio'? period.ratio: undefined } } as any) });
     }
   }
 
@@ -132,12 +141,12 @@ export function buildEqualDivisions(opts: EqualDivisionOptions): ToneCollection 
 }
 
 // Convenience wrappers
-export function buildLogEDO(period: Interval, divisions: number, refHz: number, refNoteCents = 0): ToneCollection {
-  return buildEqualDivisions({ period, divisions, kind: 'log', refHz, refNoteCents, idPrefix: 'edo' });
+export function buildLogEDO(period: Interval, divisions: number, refHz: number, refNoteCents = EQUAL_DIVISION_DEFAULTS.REF_NOTE_CENTS): ToneCollection {
+  return buildEqualDivisions({ period, divisions, kind: EQUAL_DIVISION_KINDS.LOG, refHz, refNoteCents, idPrefix: EQUAL_DIVISION_PREFIXES.EDO });
 }
-export function buildOtonalED(period: Interval, divisions: number, refHz: number, refNoteCents = 0): ToneCollection {
-  return buildEqualDivisions({ period, divisions, kind: 'otonal', refHz, refNoteCents, idPrefix: 'efo' });
+export function buildOtonalED(period: Interval, divisions: number, refHz: number, refNoteCents = EQUAL_DIVISION_DEFAULTS.REF_NOTE_CENTS): ToneCollection {
+  return buildEqualDivisions({ period, divisions, kind: EQUAL_DIVISION_KINDS.OTONAL, refHz, refNoteCents, idPrefix: EQUAL_DIVISION_PREFIXES.EFO });
 }
-export function buildUtonalED(period: Interval, divisions: number, refHz: number, refNoteCents = 0): ToneCollection {
-  return buildEqualDivisions({ period, divisions, kind: 'utonal', refHz, refNoteCents, idPrefix: 'efu' });
+export function buildUtonalED(period: Interval, divisions: number, refHz: number, refNoteCents = EQUAL_DIVISION_DEFAULTS.REF_NOTE_CENTS): ToneCollection {
+  return buildEqualDivisions({ period, divisions, kind: EQUAL_DIVISION_KINDS.UTONAL, refHz, refNoteCents, idPrefix: EQUAL_DIVISION_PREFIXES.EFU });
 }

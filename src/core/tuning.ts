@@ -1,6 +1,8 @@
 // core/tuning.ts
 // Generator/Period-driven tone collections (exact ratios when possible)
 
+import { AUDIO_CONSTANTS, TUNING_CONSTANTS, TUNING_DEFAULTS, TUNING_MATH } from '../config';
+
 export type BigNum = number | bigint;
 
 export type Ratio = {
@@ -61,13 +63,13 @@ export function ratioCompare(a: Ratio, b: Ratio): number {
 /** r^k (k >=0) via fast exponentiation */
 export function ratioPow(r: Ratio, k: number): Ratio {
   if (k < 0) throw new Error('ratioPow: negative exponent not supported');
-  let result = toRatio(1n,1n);
+  let result = toRatio(TUNING_MATH.UNITY_NUMERATOR, TUNING_MATH.UNITY_DENOMINATOR);
   if (k === 0) return result;
   let base = r;
   let exp = BigInt(k);
   while (exp > 0n){
-    if (exp & 1n) result = ratioMul(result, base);
-    exp >>= 1n;
+    if (exp & TUNING_MATH.BIT_MASK) result = ratioMul(result, base);
+    exp >>= TUNING_MATH.BIT_SHIFT;
     if (exp) base = ratioMul(base, base);
   }
   return result;
@@ -100,8 +102,8 @@ export function ratioCentsCached(r: Ratio): number {
 export function formatRatio(r: Ratio): string { return `${r.n}/${r.d}`; }
 
 export function ratioToCents(r: Ratio): number {
-  // 1200 * log2(n/d) = 1200 * ln(n/d) / ln(2)
-  return 1200 * (Math.log(Number(r.n)) - Math.log(Number(r.d))) / Math.log(2);
+  // CENTS_PER_OCTAVE * log2(n/d) = CENTS_PER_OCTAVE * ln(n/d) / ln(2)
+  return AUDIO_CONSTANTS.CENTS_PER_OCTAVE * (Math.log(Number(r.n)) - Math.log(Number(r.d))) / Math.log(TUNING_CONSTANTS.LOG_BASE_2);
 }
 
 export function intervalToCents(i: Interval): number {
@@ -126,15 +128,15 @@ export function stackGenerator(
   generator: Interval,
   opts: StackOptions,
   ref: RefPitch,
-  idPrefix: string = 'g'
+  idPrefix: string = TUNING_DEFAULTS.ID_PREFIX
 ): ToneCollection {
-  const periodCents = modPositive(intervalToCents(period), 1200 * 16); // guard
+  const periodCents = modPositive(intervalToCents(period), AUDIO_CONSTANTS.CENTS_PER_OCTAVE * TUNING_CONSTANTS.PERIOD_GUARD_MULTIPLIER); // guard
   const genCents = intervalToCents(generator);
   const periodRatio = period.kind === 'ratio' ? period.ratio : undefined;
   const genRatio = generator.kind === 'ratio' ? generator.ratio : undefined;
 
   const USE_RATIO = !!genRatio; // exact path only if generator is ratio; period ratio optional for wrapping
-  const EXP_LIMIT = 64; // safeguard against huge bigint growth
+  const EXP_LIMIT = TUNING_CONSTANTS.EXPONENT_LIMIT; // safeguard against huge bigint growth
 
   const tones: Tone[] = [];
   const start = opts.includeUnison === false ? 1 : 0;
@@ -147,7 +149,7 @@ export function stackGenerator(
     let wrappedRatio: Ratio | undefined;
     if (USE_RATIO && k <= EXP_LIMIT){
       // derive generator^k exactly
-      const pow = k === 0 ? toRatio(1n,1n) : ratioPow(genRatio!, k);
+      const pow = k === 0 ? toRatio(TUNING_MATH.UNITY_NUMERATOR, TUNING_MATH.UNITY_DENOMINATOR) : ratioPow(genRatio!, k);
       if (periodRatio){
         // Period is also a ratio: can wrap exactly and expose reduced ratio
         wrappedRatio = wrapRatioUnderPeriod(pow, periodRatio);
@@ -173,7 +175,7 @@ export function stackGenerator(
 
 // ---------- Cent/Hz conversion ----------
 export function centsToHz(deltaCentsFromRef: number, refHz: number): number {
-  return refHz * Math.pow(2, deltaCentsFromRef / 1200);
+  return refHz * Math.pow(TUNING_CONSTANTS.LOG_BASE_2, deltaCentsFromRef / AUDIO_CONSTANTS.CENTS_PER_OCTAVE);
 }
 
 // ---------- Utilities ----------
@@ -184,15 +186,15 @@ export function modPositive(x: number, m: number): number { return wrap(x, m); }
 
 // Optional small-prime helpers (kept for future prime-coloring, etc.)
 export function isPrime(n: number): boolean {
-  if (n < 2) return false;
-  if (n % 2 === 0) return n === 2;
+  if (n < TUNING_CONSTANTS.PRIME_MIN_CANDIDATE) return false;
+  if (n % TUNING_CONSTANTS.LOG_BASE_2 === 0) return n === TUNING_CONSTANTS.LOG_BASE_2;
   const r = Math.floor(Math.sqrt(n));
-  for (let k = 3; k <= r; k += 2) if (n % k === 0) return false;
+  for (let k = TUNING_CONSTANTS.PRIME_CHECK_START; k <= r; k += TUNING_CONSTANTS.PRIME_CHECK_STEP) if (n % k === 0) return false;
   return true;
 }
 export function spf(n: number): number {
-  if (n % 2 === 0) return 2;
+  if (n % TUNING_CONSTANTS.LOG_BASE_2 === 0) return TUNING_CONSTANTS.LOG_BASE_2;
   const r = Math.floor(Math.sqrt(n));
-  for (let k = 3; k <= r; k += 2) if (n % k === 0) return k;
+  for (let k = TUNING_CONSTANTS.PRIME_CHECK_START; k <= r; k += TUNING_CONSTANTS.PRIME_CHECK_STEP) if (n % k === 0) return k;
   return n;
 }
