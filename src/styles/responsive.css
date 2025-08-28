@@ -159,8 +159,7 @@
 
   .controls {
     max-width: 1400px;
-  /* Removed centering so panel stays flush left on wide screens */
-  margin: 0;
+    margin: 0;
   }
 }
 
