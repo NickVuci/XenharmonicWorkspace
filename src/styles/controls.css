@@ -36,7 +36,7 @@
   color: var(--ink);
   padding: var(--spacing-sm) var(--spacing-md);
   border-radius: var(--border-radius);
-  width: 90px;
+  width: 100px; /* standardized width */
   text-align: center;
 }
 
@@ -181,9 +181,7 @@
   width: 100%;
 }
 
-.period-block input {
-  width: 90px;
-}
+.period-block input { width: 100px; }
 
 .period-block .add-gen-btn {
   width: 90px;
@@ -229,9 +227,7 @@
   font-size: var(--font-size-sm);
 }
 
-.period-group input[type="text"] {
-  width: 100%;
-}
+.period-group input[type="text"] { width: var(--gen-width); }
 
 .period-group .period-collapse {
   display: flex;

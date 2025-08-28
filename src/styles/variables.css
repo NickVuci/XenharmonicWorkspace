@@ -59,7 +59,8 @@
   --scrollbar-thumb-hover: #3e5488;
   
   /* Component Dimensions */
-  --gen-width: 75px;
+  /* Standardized generator/input width */
+  --gen-width: 100px;
   --border-radius: 8px;
   --border-radius-lg: 12px;
   --border-radius-xl: 14px;
