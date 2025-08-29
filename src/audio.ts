@@ -1,7 +1,7 @@
 // Central audio shim handling sustained poly noteOn/noteOff using sw-synth
 import { on } from './bus';
 import { Synth, defaultParams } from 'sw-synth';
-import { WAVEFORMS } from './waveforms';
+import { WAVEFORMS, isWaveformName } from './waveforms';
 
 let audioCtx: AudioContext | null = null;
 let masterGain: GainNode | null = null;
@@ -43,11 +43,12 @@ function updateSynthParams() {
   if (!synth) return;
   const params = defaultParams();
   // Use currentWaveform directly if it's a valid SW3 waveform, else fallback to semisine
-  let waveType = currentWaveform;
-  if (!WAVEFORMS.includes(waveType)) {
-    waveType = 'semisine'; // SW3 default fallback
-  }
-  params.type = waveType as any;
+  let waveType = isWaveformName(currentWaveform) ? currentWaveform : 'semisine';
+  // sw-synth params.type expects a standard OscillatorType; map non-standard to nearest
+  const oscType: OscillatorType = (['sine','square','triangle','sawtooth'] as const).includes(waveType as any)
+    ? (waveType as OscillatorType)
+    : 'sine';
+  (params as any).type = oscType; // cast because sw-synth may allow extended set at runtime
   params.attackTime = 0.005;    // Quick attack for immediate response
   params.releaseTime = 0.3;     // Smooth release
   params.sustainLevel = 0.8;    // High sustain for held notes
