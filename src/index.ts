@@ -8,7 +8,7 @@ import { initGeneratorSliders } from './app/sliders';
 // ratioApprox helpers removed (unused)
 import { renderPitchTable as paRenderTable, updatePitchTableHz as paUpdateHz, renderSelectionSummary as paRenderSelection, highlightActive } from './pitchAnalysis';
 import { emit, on } from './bus';
-import { initToneIfAvailable, attachAudio, setWaveform } from './audio';
+import { attachAudio, setWaveform } from './audio';
 import { getRootTone, computePeriodFreq } from './domain/tones';
 import { createViews, type ViewsController } from './app/views';
 // Side-effect import to expose MOS detector on window.__mos for early manual testing
@@ -363,7 +363,7 @@ addSecondGenBtn.addEventListener('click', ()=>{
 // Secondary and dynamic generator inputs/sliders managed uniformly by slider bindings
 
 (async function main(){
-  await initToneIfAvailable();
+  // sw-synth will be initialized on first use
   const offSel = on('tone/select', ({ id }) => { /* selection event triggers highlight via renderSelectionSummary already */ });
   const offOn = on('tone/noteOn', ({ id }) => { activeIds.add(id); renderSelectionSummary(activeIds, coll); updateActiveRowHighlights(coll); });
   const offOff = on('tone/noteOff', ({ id }) => { activeIds.delete(id); renderSelectionSummary(activeIds, coll); updateActiveRowHighlights(coll); });
