@@ -396,7 +396,7 @@ addSecondGenBtn.addEventListener('click', ()=>{
   window.addEventListener('beforeunload', () => { try { views?.destroy(); } catch{} });
   rebuild();
   // Initialize MOS panel UI
-  try { initMosPanel({ emit: (type,payload)=> emit(type as any,payload), getRefHz: ()=> Number(refHz.value)||392 }); } catch{}
+  try { initMosPanel({ emit: (type,payload)=> emit(type as any,payload), on: (type,handler)=> on(type as any, handler as any), getRefHz: ()=> Number(refHz.value)||392 }); } catch{}
   // Setup period shift controller first
   periodShift = createPeriodShift({
     getColl: ()=> coll,
