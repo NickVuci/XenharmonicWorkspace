@@ -55,6 +55,61 @@ export function drawPipeline(di: DrawInputs): DrawResult {
     const Nx = Math.ceil(canvas.width / (2*cell)) + 2; const Ny = Math.ceil(canvas.height / (2*cell)) + 2;
     const rUni = rBase;
   const edNodes = buildEqualDivision({ coll, divisions: inputEdDivisions, xStep: inputEdXStep, yStep: inputEdYStep, Nx, Ny, rootFreq: coll? (coll.tones.find(t=> t.id==='0')||coll.tones[0]).freqHz : 440 });
+    // Pre-draw MOS connection lines UNDER points (persist even when playing)
+    // Build MOS step set from current collection tones mapped to EDO wrapped indices
+    const mosStepSet = new Set<number>();
+    if(coll && coll.tones.some(t=> t.id==='0' || t.id.startsWith('m'))){
+      const N = inputEdDivisions;
+      const stepC = 1200 / Math.max(1, N);
+      for(const t of coll.tones){
+        if(t.id==='0' || t.id.startsWith('m')){
+          const pos = ((t.posCents % 1200)+1200)%1200;
+          const idx = Math.round(pos / stepC);
+          const wrapped = ((idx % N)+N)%N;
+          mosStepSet.add(wrapped);
+        }
+      }
+    }
+    if(mosStepSet.size){
+      // Map grid coords to pixel positions for quick neighbor lookup
+      const keyFor = (gx:number,gy:number)=> `${gx}|${gy}`;
+      const posMap = new Map<string,{x:number;y:number;wrappedIndex:number}>();
+      for(const n of edNodes){
+        const { xUnits, yUnits } = geometry.project(n.gx, n.gy);
+        const x = cx + xUnits*cell; const y = cy - yUnits*cell;
+        if(x < -rUni || x > canvas.width + rUni || y < -rUni || y > canvas.height + rUni) continue;
+        posMap.set(keyFor(n.gx, n.gy), { x, y, wrappedIndex: n.wrappedIndex });
+      }
+      // Draw bold lines for edges where both endpoints are in MOS step set
+      const lineW = Math.max(2, Math.min(6, cell * 0.08));
+      ctx.save();
+      ctx.strokeStyle = '#b8cee3'; // light blue, same family as lattice points
+      ctx.lineWidth = lineW;
+      ctx.lineCap = 'round';
+      for(const n of edNodes){
+        const a = posMap.get(keyFor(n.gx, n.gy));
+        if(!a) continue;
+        if(!mosStepSet.has(n.wrappedIndex)) continue;
+        // Right neighbor
+        const r = posMap.get(keyFor(n.gx+1, n.gy));
+        if(r && mosStepSet.has(r.wrappedIndex)){
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(r.x, r.y); ctx.stroke();
+        }
+        // Up neighbor
+        const u = posMap.get(keyFor(n.gx, n.gy+1));
+        if(u && mosStepSet.has(u.wrappedIndex)){
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(u.x, u.y); ctx.stroke();
+        }
+        // Third lattice direction (triangular geometry): up-left (gx-1, gy+1)
+        if(geometry.id === GeometryMode.Triangular){
+          const d = posMap.get(keyFor(n.gx-1, n.gy+1));
+          if(d && mosStepSet.has(d.wrappedIndex)){
+            ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(d.x, d.y); ctx.stroke();
+          }
+        }
+      }
+      ctx.restore();
+    }
     for(const n of edNodes){
       const { xUnits, yUnits } = geometry.project(n.gx, n.gy);
       const x = cx + xUnits*cell; const y = cy - yUnits*cell;
@@ -144,23 +199,54 @@ export function drawPipeline(di: DrawInputs): DrawResult {
 
   // Highlights (unordered overlay)
   if(inputMode==='equal-division'){
-    const stepSet = new Set<number>();
-    for(const id of active){ if(id==='0'){ stepSet.add(0); continue; } const m=id.match(/^ed-(\d+)$/); if(m) stepSet.add(parseInt(m[1],10)); }
-    if(stepSet.size){
-      for(const n of nodes){ const m=n.tone.id.match(/^ed-(\d+)$/); if(m && stepSet.has(parseInt(m[1],10))){ drawHighlight(ctx,{x:n.x,y:n.y}); } }
-    } else {
-      for(const id of active){ const n=nodes.find(nn=> nn.tone.id===id); if(n) drawHighlight(ctx,{x:n.x,y:n.y}); }
+    const activeEdSteps = new Set<number>();
+    for(const id of active){ if(id==='0'){ activeEdSteps.add(0); continue; } const m=id.match(/^ed-(\d+)$/); if(m) activeEdSteps.add(parseInt(m[1],10)); }
+    // Map active scale (non-ED) ids to wrapped EDO step indices so keyboard-played notes outline correct ED nodes
+    const activeScaleSteps = new Set<number>();
+    if(coll){
+      const N = inputEdDivisions; const stepC = 1200/Math.max(1,N);
+      for(const id of active){
+        if(id==='period') continue;
+        if(/^ed-/.test(id)) continue;
+        const t = coll.tones.find(tt=> tt.id===id);
+        if(!t) continue;
+        const pos = ((t.posCents % 1200)+1200)%1200;
+        const idx = Math.round(pos / stepC);
+        const wrapped = ((idx % N)+N)%N;
+        activeScaleSteps.add(wrapped);
+      }
+    }
+  // Build highlight set only from actively played notes (ed-* and non-ED mapped to steps)
+  const union = new Set<number>([...activeEdSteps, ...activeScaleSteps]);
+    if(union.size){
+      for(const n of nodes){ const m=n.tone.id.match(/^ed-(\d+)$/); if(m && union.has(parseInt(m[1],10))){ drawHighlight(ctx,{x:n.x,y:n.y}); } }
     }
   } else {
     // In replicated single-generator mode (no g2 or Y axis is 'offset'), highlight every occurrence of the active tone id.
     const replicatedSingle = (!hasG2) || axisY==='offset';
+    // If current collection was built using an EDO step generator, also highlight matching EDO lattice points
+    const edoMeta: any = (coll as any)?.__generatorEdo;
     if(replicatedSingle){
       for(const id of active){
         for(const n of nodes){ if(n.tone.id===id){ drawHighlight(ctx,{x:n.x,y:n.y}); } }
       }
+      if(edoMeta && typeof edoMeta.N==='number' && typeof edoMeta.step==='number'){
+        // Highlight lattice nodes whose wrappedIndex equals the generator step under N-EDO
+        for(const n of nodes){
+          // We can derive wrappedIndex from tone.posCents relative to 1200/N; use a small tolerance
+          const N = edoMeta.N; const stepC = 1200/N; const idx = Math.round(((n.tone.posCents % 1200)+1200)%1200 / stepC); const wrapped = ((idx % N)+N)%N;
+          if(wrapped === edoMeta.step){ drawHighlight(ctx,{ x:n.x, y:n.y }); }
+        }
+      }
     } else {
       // Multi-generator: highlight first occurrence only (original behavior)
       for(const id of active){ const n=nodes.find(nn=> nn.tone.id===id); if(n) drawHighlight(ctx,{x:n.x,y:n.y}); }
+      if(edoMeta && typeof edoMeta.N==='number' && typeof edoMeta.step==='number'){
+        for(const n of nodes){
+          const N = edoMeta.N; const stepC = 1200/N; const idx = Math.round(((n.tone.posCents % 1200)+1200)%1200 / stepC); const wrapped = ((idx % N)+N)%N;
+          if(wrapped === edoMeta.step){ drawHighlight(ctx,{ x:n.x, y:n.y }); }
+        }
+      }
     }
   }
 

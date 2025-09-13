@@ -33,13 +33,6 @@ const MIN_DIST = 1e-5; // minimum cents separation to treat two step sizes as di
 export function parsePitchInput(v: string | number): number {
   if (typeof v === 'number') return v; // assume cents already
   const s = v.trim();
-  // Support EDO step syntax: n\N -> n*(1200/N) cents
-  const edoMatch = s.match(/^([+-]?[0-9]+)\\\s*([0-9]+)$/);
-  if (edoMatch) {
-    const n = parseFloat(edoMatch[1]);
-    const N = parseFloat(edoMatch[2]);
-    if (isFinite(n) && isFinite(N) && N > 0) return (n * 1200) / N;
-  }
   if (/c$/i.test(s)) {
     const num = parseFloat(s.slice(0, -1));
     if (!isFinite(num)) throw new Error('Invalid cents value: ' + v);

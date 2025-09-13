@@ -394,9 +394,17 @@ addSecondGenBtn.addEventListener('click', ()=>{
   views.applyVisibility();
   // Dispose views (unmount renderers & listeners) on page unload
   window.addEventListener('beforeunload', () => { try { views?.destroy(); } catch{} });
+  // Sync collection when any module publishes a new scale (e.g., MOS panel)
+  on('scale/update', ({ coll: c })=>{
+    coll = c;
+    activeIds.clear();
+    renderPitchTable(coll);
+    renderSelectionSummary(activeIds, coll);
+    updateActiveRowHighlights(coll);
+  });
   rebuild();
   // Initialize MOS panel UI
-  try { initMosPanel({ emit: (type,payload)=> emit(type as any,payload), on: (type,handler)=> on(type as any, handler as any), getRefHz: ()=> Number(refHz.value)||392 }); } catch{}
+  try { initMosPanel({ emit: (type,payload)=> emit(type as any,payload), getRefHz: ()=> Number(refHz.value)||392 }); } catch{}
   // Setup period shift controller first
   periodShift = createPeriodShift({
     getColl: ()=> coll,

@@ -40,14 +40,16 @@ export function createKeyboard(deps: KeyboardDeps): KeyboardController {
   function noteOnFromKey(k: string){
     const coll = deps.getColl(); if(!coll) return; if(!(k in keyToIndex)) return;
     const pos = keyToIndex[k];
-    if(pos < coll.tones.length){
-      const tone = coll.tones[pos]; if(!tone) return;
+    // Only allow playing tones from the selected scale, not EDO overlay nodes
+    const playable = coll.tones.filter(t=> !t.id.startsWith('ed-'));
+    if(pos < playable.length){
+      const tone = playable[pos]; if(!tone) return;
       deps.emit(EVENT_TYPES.TONE_SELECT, { id: tone.id });
       deps.emit(EVENT_TYPES.TONE_NOTE_ON, { id: tone.id, freqHz: tone.freqHz * periodMultiplier() });
       keyActiveIndex.set(k, tone.id);
       deps.activeIds.add(tone.id);
       deps.onSelectionChanged();
-    } else if (pos === coll.tones.length){
+    } else if (pos === playable.length){
       const rootTone = getRootTone(coll); if(!rootTone) return;
       const periodFreq = rootTone.freqHz * Math.pow(2, coll.periodCents/AUDIO_CONSTANTS.CENTS_PER_OCTAVE);
       deps.emit(EVENT_TYPES.TONE_SELECT, { id: TONE_IDS.PERIOD });
@@ -60,13 +62,14 @@ export function createKeyboard(deps: KeyboardDeps): KeyboardController {
   function noteOffFromKey(k: string){
     const coll = deps.getColl(); if(!coll) return; if(!(k in keyToIndex)) return;
     const pos = keyToIndex[k];
-    if(pos < coll.tones.length){
-      const tone = coll.tones[pos]; if(!tone) return;
+    const playable = coll.tones.filter(t=> !t.id.startsWith('ed-'));
+    if(pos < playable.length){
+      const tone = playable[pos]; if(!tone) return;
       deps.emit(EVENT_TYPES.TONE_NOTE_OFF, { id: tone.id });
       keyActiveIndex.delete(k);
       deps.activeIds.delete(tone.id);
       deps.onSelectionChanged();
-    } else if (pos === coll.tones.length){
+    } else if (pos === playable.length){
       deps.emit(EVENT_TYPES.TONE_NOTE_OFF, { id: TONE_IDS.PERIOD });
       keyActiveIndex.delete(k);
       deps.activeIds.delete(TONE_IDS.PERIOD);
@@ -114,7 +117,8 @@ export function createKeyboard(deps: KeyboardDeps): KeyboardController {
         const rootTone = getRootTone(coll); if(rootTone){ const pf = rootTone.freqHz * Math.pow(2, coll.periodCents/AUDIO_CONSTANTS.CENTS_PER_OCTAVE) * mult; deps.emit(EVENT_TYPES.TONE_UPDATE_FREQ, { id:TONE_IDS.PERIOD, freqHz: pf }); }
         continue;
       }
-      const t = coll.tones.find(t=> t.id===id); if(t) deps.emit(EVENT_TYPES.TONE_UPDATE_FREQ, { id, freqHz: t.freqHz * mult });
+  const t = coll.tones.find(t=> t.id===id);
+  if(t) deps.emit(EVENT_TYPES.TONE_UPDATE_FREQ, { id, freqHz: t.freqHz * mult });
     }
   }
 

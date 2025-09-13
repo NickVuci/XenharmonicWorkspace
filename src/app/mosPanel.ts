@@ -26,7 +26,7 @@ export function buildMosToneCollection(candidate: MosCandidate, refHz: number = 
   return { periodCents, tones };
 }
 
-export function initMosPanel(deps: { emit(type:string, payload:any):void; on?<T=any>(type:string, handler:(detail:any)=>void): ()=>void; getRefHz(): number; }): void {
+export function initMosPanel(deps: { emit(type:string, payload:any):void; getRefHz(): number; }): void {
   const root = document.getElementById(MOS_ELEMENT_IDS.ROOT); if(!root) return;
   // Displays that mirror main UI inputs (#generatorInput, #periodInput)
   const genSelect = root.querySelector<HTMLSelectElement>(MOS_ELEMENT_IDS.GEN_SELECT)!;
@@ -44,30 +44,6 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; on?<T=
 
   let current: MosCandidate[] = [];
   let selected: MosCandidate | null = null;
-  // Track which selected.cumulative indices currently align with the active scale (via scale/update)
-  let matchedIdxs: Set<number> = new Set();
-  // Track whether current selection was auto-selected from generator updates
-  let autoSelected = false;
-
-  // Utility: modular delta within period (smallest absolute difference)
-  function modDelta(period: number, a: number, b: number){
-    const p = period;
-    let d = (a - b) % p; if(d < -p/2) d += p; if(d > p/2) d -= p; return Math.abs(d);
-  }
-  function recomputeMatchesFromScale(collLike: { periodCents: number; tones: Array<{ posCents:number }> } | null){
-    matchedIdxs.clear();
-    if(!selected || !collLike) return;
-    const period = selected.periodCents; // assume MOS period; compare within this domain
-    const eps = 1.0; // cents tolerance for alignment highlight
-    const pts = selected.cumulative;
-    // Build a quick list of positions from current scale normalized into [0, period)
-    const tonePos = collLike.tones.map(t=> ((t.posCents % period) + period) % period);
-    for(let i=0;i<pts.length;i++){
-      const pc = ((pts[i] % period) + period) % period;
-      // Check any tone within eps (mod period)
-      for(const tp of tonePos){ if(modDelta(period, pc, tp) <= eps){ matchedIdxs.add(i); break; } }
-    }
-  }
 
   function formatPatternCounts(c: MosCandidate){
     if((c as any).isEqualDivision){
@@ -98,20 +74,8 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; on?<T=
     tableBody.querySelectorAll('tr').forEach(tr=>{
       tr.addEventListener('click', ()=>{
         const id = tr.getAttribute('data-id');
-        selected = current.find(c=> c.id===id) || null;
-  autoSelected = false; // manual selection overrides auto
-        buildBtn.disabled = !selected;
-        // Immediately render this MOS on the main views
-        if(selected){
-          // Sync generator steps input to this MOS length (k tones => steps = k-1)
-          try { const stepsEl = document.querySelector<HTMLInputElement>('#steps'); if(stepsEl) stepsEl.value = String(Math.max(0, selected.length - 1)); } catch{}
-          const refHz = deps.getRefHz();
-          const coll = buildMosToneCollection(selected, refHz);
-          deps.emit(EVENT_TYPES.SCALE_UPDATE, { coll, params: { source:'mos', candidate: selected } });
-          // Recompute matches using this new scale (will typically light all)
-          recomputeMatchesFromScale(coll as any);
-        }
-        render();
+    selected = current.find(c=> c.id===id) || null;
+        buildBtn.disabled = !selected; render();
       });
     });
   }
@@ -159,7 +123,7 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; on?<T=
         ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
         for(const pc of pts){ const x = (pc/period)*W; ctx.beginPath(); ctx.arc(x, yMid, r, 0, MOS_MATH.FULL_CIRCLE); ctx.fill(); }
       }
-  // Second pass: selected (on top)
+      // Second pass: selected (on top)
     if(selected){
         const selId = selected.id;
         const cand = ordered.find(c=> c.id===selId);
@@ -171,7 +135,7 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; on?<T=
       const rBase = Math.max(MOS_HOROGRAM.MIN_POINT_RADIUS, Math.min(MOS_HOROGRAM.MAX_POINT_RADIUS, MOS_HOROGRAM.POINT_RADIUS_FACTOR/period));
       const r = rBase * MOS_HOROGRAM.SELECTED_RADIUS_MULT;
           ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
-  for(let i=0;i<pts.length;i++){ const pc = pts[i]; const x = (pc/period)*W; const hit = matchedIdxs.has(i); ctx.beginPath(); ctx.arc(x, yMid, r * (hit? 1.25:1), 0, MOS_MATH.FULL_CIRCLE); ctx.fill(); ctx.strokeStyle= hit? '#8aff9a' : MOS_COLORS.SELECTED_STROKE; ctx.lineWidth= hit? (MOS_COLORS.SELECTED_STROKE_WIDTH*1.6) : MOS_COLORS.SELECTED_STROKE_WIDTH; ctx.beginPath(); ctx.arc(x,yMid,(r+MOS_COLORS.SELECTED_STROKE_WIDTH) * (hit?1.25:1),0,MOS_MATH.FULL_CIRCLE); ctx.stroke(); }
+      for(const pc of pts){ const x = (pc/period)*W; ctx.beginPath(); ctx.arc(x, yMid, r, 0, MOS_MATH.FULL_CIRCLE); ctx.fill(); ctx.strokeStyle=MOS_COLORS.SELECTED_STROKE; ctx.lineWidth=MOS_COLORS.SELECTED_STROKE_WIDTH; ctx.beginPath(); ctx.arc(x,yMid,r+MOS_COLORS.SELECTED_STROKE_WIDTH,0,MOS_MATH.FULL_CIRCLE); ctx.stroke(); }
         }
       }
       return;
@@ -216,13 +180,11 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; on?<T=
           const hue = MOS_COLORS.SELECTED_HUE; const sat = MOS_COLORS.SELECTED_SAT; const light = MOS_COLORS.HORO_SELECTED_LIGHT;
           const pointR = uniformPointR; // same size as others (highlight via color + stroke only)
           ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
-          for(let i=0;i<pts.length;i++){
-            const pc = pts[i];
+          for(const pc of pts){
             const ang = (pc/period)*MOS_MATH.FULL_CIRCLE + MOS_MATH.ANGLE_OFFSET; // clockwise orientation after inversion
             const x = cx + Math.cos(ang)*r; const y = cy + Math.sin(ang)*r;
-            const hit = matchedIdxs.has(i);
-            ctx.beginPath(); ctx.arc(x,y, pointR * (hit? 1.25:1),0,MOS_MATH.FULL_CIRCLE); ctx.fill();
-            ctx.strokeStyle = hit? '#8aff9a' : MOS_COLORS.SELECTED_STROKE; ctx.lineWidth = hit? (MOS_COLORS.SELECTED_STROKE_WIDTH*1.6) : MOS_COLORS.SELECTED_STROKE_WIDTH; ctx.beginPath(); ctx.arc(x,y,(pointR+1) * (hit?1.25:1),0,MOS_MATH.FULL_CIRCLE); ctx.stroke();
+            ctx.beginPath(); ctx.arc(x,y,pointR,0,MOS_MATH.FULL_CIRCLE); ctx.fill();
+            ctx.strokeStyle=MOS_COLORS.SELECTED_STROKE; ctx.lineWidth=MOS_COLORS.SELECTED_STROKE_WIDTH; ctx.beginPath(); ctx.arc(x,y,pointR+1,0,MOS_MATH.FULL_CIRCLE); ctx.stroke();
           }
         }
       }
@@ -318,13 +280,8 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; on?<T=
 
   buildBtn.addEventListener(DOM_EVENTS.CLICK, ()=>{
     if(!selected) return; const refHz = deps.getRefHz();
-  autoSelected = false; // manual action
-  // Sync generator steps input to this MOS length (k tones => steps = k-1)
-  try { const stepsEl = document.querySelector<HTMLInputElement>('#steps'); if(stepsEl) stepsEl.value = String(Math.max(0, selected.length - 1)); } catch{}
     const coll = buildMosToneCollection(selected, refHz);
     deps.emit(EVENT_TYPES.SCALE_UPDATE, { coll, params: { source:'mos', candidate: selected } });
-  recomputeMatchesFromScale(coll as any);
-  renderHorogram();
   });
 
   if(visModeSel){
@@ -341,44 +298,4 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; on?<T=
   runDetect();
   // Redraw horogram on resize
   window.addEventListener('resize', ()=> renderHorogram());
-
-  // Subscribe to scale updates to recompute alignment highlights
-  try {
-    const off = deps.on ? deps.on(EVENT_TYPES.SCALE_UPDATE as any, ({ coll, params }: any)=>{
-      // Recompute highlight matches for current selection
-      recomputeMatchesFromScale(coll);
-      // If the generator scale (non-MOS source) currently forms a MOS at its step count, auto-select/highlight it
-      try {
-        if(params && params.source !== 'mos' && typeof params.steps === 'number'){
-          const targetLen = Math.max(2, (params.steps|0) + 1); // steps + unison
-          // Detect for the currently chosen generator & period
-          const candidates = detectMOS({ generator: getSelectedGeneratorValue(), period: currentPeriod(), maxSteps: targetLen });
-          const hit = candidates.find(c=> c.length === targetLen);
-          if(hit){
-            // Ensure it appears in our current list for table/horogram
-            if(!current.some(c=> c.id===hit.id)){
-              current.push(hit);
-              current.sort((a,b)=> a.length - b.length || a.id.localeCompare(b.id));
-            }
-            selected = hit;
-            autoSelected = true;
-            buildBtn.disabled = false;
-            render();
-          } else {
-            // No MOS at this step count: if current selection was auto, deactivate it
-            if(autoSelected){
-              selected = null;
-              autoSelected = false;
-              matchedIdxs.clear();
-              buildBtn.disabled = true;
-              render();
-            }
-          }
-        }
-      } catch{}
-      // If no selection state changed above, still refresh the horogram highlights
-      if(selected){ renderHorogram(); }
-    }) : null;
-    // Note: no explicit cleanup hook as panel persists for app lifetime
-  } catch{}
 }

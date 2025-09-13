@@ -4,16 +4,6 @@ import { toRatio, type Interval } from '../core/tuning';
 export function parseInterval(str: string, fallback: Interval): Interval {
   if(!str){ return fallback; }
   const s = str.trim();
-  // EDO step pattern: n\N -> n steps of N-EDO => n*(1200/N)c
-  const edoMatch = s.match(/^([+-]?[0-9]+)\\\s*([0-9]+)$/);
-  if(edoMatch){
-    const n = Number(edoMatch[1]);
-    const N = Number(edoMatch[2]);
-    if(isFinite(n) && isFinite(N) && N>0){
-      const cents = (n * 1200) / N;
-      return { kind:'cents', cents };
-    }
-  }
   // cents pattern: number ending with c
   const centsMatch = s.match(/^([+-]?[0-9]+(?:\.[0-9]+)?)c$/i);
   if(centsMatch){ const v = Number(centsMatch[1]); if(isFinite(v)) return { kind:'cents', cents: v }; }
