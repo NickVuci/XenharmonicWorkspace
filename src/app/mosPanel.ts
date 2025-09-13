@@ -46,6 +46,8 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; on?<T=
   let selected: MosCandidate | null = null;
   // Track which selected.cumulative indices currently align with the active scale (via scale/update)
   let matchedIdxs: Set<number> = new Set();
+  // Track whether current selection was auto-selected from generator updates
+  let autoSelected = false;
 
   // Utility: modular delta within period (smallest absolute difference)
   function modDelta(period: number, a: number, b: number){
@@ -97,9 +99,12 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; on?<T=
       tr.addEventListener('click', ()=>{
         const id = tr.getAttribute('data-id');
         selected = current.find(c=> c.id===id) || null;
+  autoSelected = false; // manual selection overrides auto
         buildBtn.disabled = !selected;
         // Immediately render this MOS on the main views
         if(selected){
+          // Sync generator steps input to this MOS length (k tones => steps = k-1)
+          try { const stepsEl = document.querySelector<HTMLInputElement>('#steps'); if(stepsEl) stepsEl.value = String(Math.max(0, selected.length - 1)); } catch{}
           const refHz = deps.getRefHz();
           const coll = buildMosToneCollection(selected, refHz);
           deps.emit(EVENT_TYPES.SCALE_UPDATE, { coll, params: { source:'mos', candidate: selected } });
@@ -313,6 +318,9 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; on?<T=
 
   buildBtn.addEventListener(DOM_EVENTS.CLICK, ()=>{
     if(!selected) return; const refHz = deps.getRefHz();
+  autoSelected = false; // manual action
+  // Sync generator steps input to this MOS length (k tones => steps = k-1)
+  try { const stepsEl = document.querySelector<HTMLInputElement>('#steps'); if(stepsEl) stepsEl.value = String(Math.max(0, selected.length - 1)); } catch{}
     const coll = buildMosToneCollection(selected, refHz);
     deps.emit(EVENT_TYPES.SCALE_UPDATE, { coll, params: { source:'mos', candidate: selected } });
   recomputeMatchesFromScale(coll as any);
@@ -336,7 +344,41 @@ export function initMosPanel(deps: { emit(type:string, payload:any):void; on?<T=
 
   // Subscribe to scale updates to recompute alignment highlights
   try {
-    const off = deps.on ? deps.on(EVENT_TYPES.SCALE_UPDATE as any, ({ coll }: any)=>{ recomputeMatchesFromScale(coll); renderHorogram(); }) : null;
+    const off = deps.on ? deps.on(EVENT_TYPES.SCALE_UPDATE as any, ({ coll, params }: any)=>{
+      // Recompute highlight matches for current selection
+      recomputeMatchesFromScale(coll);
+      // If the generator scale (non-MOS source) currently forms a MOS at its step count, auto-select/highlight it
+      try {
+        if(params && params.source !== 'mos' && typeof params.steps === 'number'){
+          const targetLen = Math.max(2, (params.steps|0) + 1); // steps + unison
+          // Detect for the currently chosen generator & period
+          const candidates = detectMOS({ generator: getSelectedGeneratorValue(), period: currentPeriod(), maxSteps: targetLen });
+          const hit = candidates.find(c=> c.length === targetLen);
+          if(hit){
+            // Ensure it appears in our current list for table/horogram
+            if(!current.some(c=> c.id===hit.id)){
+              current.push(hit);
+              current.sort((a,b)=> a.length - b.length || a.id.localeCompare(b.id));
+            }
+            selected = hit;
+            autoSelected = true;
+            buildBtn.disabled = false;
+            render();
+          } else {
+            // No MOS at this step count: if current selection was auto, deactivate it
+            if(autoSelected){
+              selected = null;
+              autoSelected = false;
+              matchedIdxs.clear();
+              buildBtn.disabled = true;
+              render();
+            }
+          }
+        }
+      } catch{}
+      // If no selection state changed above, still refresh the horogram highlights
+      if(selected){ renderHorogram(); }
+    }) : null;
     // Note: no explicit cleanup hook as panel persists for app lifetime
   } catch{}
 }
